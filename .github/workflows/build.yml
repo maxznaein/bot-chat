@@ -1,0 +1,85 @@
+# Builds Bot Chat for Mac (Apple chip) and Linux on GitHub's own computers.
+# Every push to main checks they still build; running it by hand with a release tag
+# (Actions -> Build Mac and Linux -> Run workflow) also adds the files to that release.
+name: Build Mac and Linux
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to add the files to (for example v12). Leave empty to only build."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            name: BotChat-for-Mac.zip
+          - os: ubuntu-22.04
+            name: BotChat-for-Linux.tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux libraries for the window and graphics
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libgl1-mesa-dev libwayland-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Package for Mac (Bot Chat.app)
+        if: runner.os == 'macOS'
+        run: |
+          APP="Bot Chat.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp target/release/bot-chat "$APP/Contents/MacOS/bot-chat"
+          cat > "$APP/Contents/Info.plist" <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Bot Chat</string>
+            <key>CFBundleDisplayName</key><string>Bot Chat</string>
+            <key>CFBundleIdentifier</key><string>io.github.maxznaein.botchat</string>
+            <key>CFBundleExecutable</key><string>bot-chat</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSMicrophoneUsageDescription</key><string>Bot Chat uses the microphone when you talk to your Bots.</string>
+          </dict></plist>
+          EOF
+          ditto -c -k --keepParent "$APP" "${{ matrix.name }}"
+
+      - name: Package for Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p bot-chat-linux
+          cp target/release/bot-chat bot-chat-linux/
+          printf 'Bot Chat for Linux (early build)\n\nRun ./bot-chat to start it. It needs curl installed.\nVoice calls and computer control are Windows-only for now.\n' > bot-chat-linux/README.txt
+          tar czf "${{ matrix.name }}" bot-chat-linux
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.name }}
+
+      - name: Add to the release
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" "${{ matrix.name }}" --clobber --repo "${{ github.repository }}"
