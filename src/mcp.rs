@@ -310,6 +310,18 @@ fn read_web_reply(raw: &str) -> (Option<String>, Vec<Value>) {
     (session, msgs)
 }
 
+/// A tool's description cut to its first sentence (at most 100 characters): every tool of every
+/// switched-on server goes into each reply's instructions, so long ones would slow every reply.
+fn short_about(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let first = text.split_inclusive(". ").next().unwrap_or("").trim();
+    if first.chars().count() <= 100 {
+        first.to_string()
+    } else {
+        first.chars().take(99).collect::<String>() + "\u{2026}"
+    }
+}
+
 // shortcut: reads only the first page of tools/list; follow nextCursor if a server ever lists 100+.
 pub fn list_tools(s: &Server) -> Result<Vec<Tool>, String> {
     let mut session = Conn::open(s)?;
@@ -322,7 +334,7 @@ pub fn list_tools(s: &Server) -> Result<Vec<Tool>, String> {
                     Some(Tool {
                         server: s.name.clone(),
                         name: t.get("name")?.as_str()?.to_string(),
-                        about: t.get("description").and_then(Value::as_str).unwrap_or("").chars().take(300).collect(),
+                        about: short_about(t.get("description").and_then(Value::as_str).unwrap_or("")),
                         schema: t.get("inputSchema").cloned().unwrap_or(json!({})),
                         read_only: t.pointer("/annotations/readOnlyHint").and_then(Value::as_bool).unwrap_or(false),
                     })
@@ -450,9 +462,17 @@ pub struct Pending {
 /// Each server's tools, looked up once (keyed by name and command; cleared when Settings changes).
 static TOOLS: std::sync::Mutex<BTreeMap<String, Vec<Tool>>> = std::sync::Mutex::new(BTreeMap::new());
 
+/// When each server's tool lookup last failed: it's not asked again for a while, so a server
+/// that's off-line or not signed in doesn't slow down every reply.
+static FAILED: std::sync::Mutex<BTreeMap<String, Instant>> = std::sync::Mutex::new(BTreeMap::new());
+const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
+
 pub fn forget_tools() {
     if let Ok(mut t) = TOOLS.lock() {
         t.clear();
+    }
+    if let Ok(mut f) = FAILED.lock() {
+        f.clear();
     }
 }
 
@@ -461,8 +481,16 @@ fn tools_of(s: &Server) -> Vec<Tool> {
     if let Some(t) = TOOLS.lock().ok().and_then(|t| t.get(&key).cloned()) {
         return t;
     }
-    // Only a lookup that worked is kept: a slow first start (npx downloading) is tried again next time.
-    let Ok(t) = list_tools(s) else { return Vec::new() };
+    if FAILED.lock().ok().and_then(|f| f.get(&key).copied()).is_some_and(|at| at.elapsed() < RETRY_AFTER) {
+        return Vec::new();
+    }
+    // A failure isn't kept as the list: a slow first start (npx downloading) is tried again after RETRY_AFTER.
+    let Ok(t) = list_tools(s) else {
+        if let Ok(mut f) = FAILED.lock() {
+            f.insert(key, Instant::now());
+        }
+        return Vec::new();
+    };
     if let Ok(mut c) = TOOLS.lock() {
         c.insert(key, t.clone());
     }
@@ -735,10 +763,25 @@ mod tests {
     }
 
     #[test]
-    fn failed_lookup_is_not_remembered() {
+    fn failed_lookup_is_tried_again_after_a_while() {
         let s = Server { name: "gone".into(), command: "no-such-exe-bc2".into(), on: true, ..Default::default() };
         assert!(tools_of(&s).is_empty());
-        assert!(TOOLS.lock().unwrap().keys().all(|k| !k.starts_with("gone\n")), "a failed start must be tried again next time");
+        assert!(TOOLS.lock().unwrap().keys().all(|k| !k.starts_with("gone\n")), "a failure isn't kept as the tool list");
+        let failed_at = |name: &str| FAILED.lock().unwrap().iter().find(|(k, _)| k.starts_with(&format!("{name}\n"))).map(|(_, t)| *t);
+        assert!(failed_at("gone").is_some(), "but it is remembered, so every reply doesn't retry it");
+        // After the wait it's tried again (and fails again, so the time moves on).
+        let old = Instant::now() - RETRY_AFTER - Duration::from_secs(1);
+        FAILED.lock().unwrap().values_mut().for_each(|t| *t = old);
+        assert!(tools_of(&s).is_empty());
+        assert!(failed_at("gone").unwrap() > old);
+    }
+
+    #[test]
+    fn tool_descriptions_are_short() {
+        assert_eq!(short_about("Search pages. Also finds databases, users and comments in the whole workspace."), "Search pages.");
+        let long = "x".repeat(400);
+        assert!(short_about(&long).chars().count() <= 101);
+        assert_eq!(short_about("  "), "");
     }
 
     /// A hung server started through cmd (like npx.cmd) must not leave its child running.
