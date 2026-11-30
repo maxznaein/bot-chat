@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot Chat</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <!-- Getting started: three short steps, like setting up the app -->
+  <section id="setup" class="setup" hidden>
+    <div class="steps" aria-hidden="true"><i data-s="1"></i><i data-s="2"></i><i data-s="3"></i></div>
+
+    <div class="step" data-step="1">
+      <div class="hero"><div class="hero-faces" id="heroFaces"></div></div>
+      <h1>Welcome to Bot Chat</h1>
+      <p class="lead">AI Bots that help with the page you're on, and remember you.</p>
+      <form id="aboutYou" class="form" novalidate>
+        <label class="field"><span>Your first name</span><input id="name" type="text" autocomplete="given-name" maxlength="60" required></label>
+        <label class="field"><span>Your email</span><input id="email" type="email" autocomplete="email" maxlength="120" required placeholder="you@example.com"></label>
+        <label class="check"><input id="agree" type="checkbox" required> <span>I agree to Bot Chat's terms and privacy policy.</span></label>
+        <p class="err" id="youErr" role="alert"></p>
+        <button class="primary" type="submit">Continue</button>
+      </form>
+    </div>
+
+    <div class="step" data-step="2" hidden>
+      <h1>Choose your AI</h1>
+      <p class="lead">This is what answers for your Bots. You can change it any time in Settings.</p>
+      <div class="choices" role="radiogroup" aria-label="Which AI">
+        <label class="choice"><input type="radio" name="ai" value="gemini" checked><span><b>Google AI Studio</b><i>Free key from Google. Easiest start.</i></span><em>Free</em></label>
+        <label class="choice"><input type="radio" name="ai" value="local"><span><b>AI on this computer</b><i>Private, with Ollama. No key needed.</i></span><em>Free</em></label>
+        <label class="choice"><input type="radio" name="ai" value="anthropic"><span><b>Claude (Anthropic)</b><i>Your Anthropic API key.</i></span></label>
+        <label class="choice"><input type="radio" name="ai" value="oneprovider"><span><b>OneProvider</b><i>Your OneProvider key.</i></span></label>
+        <label class="choice"><input type="radio" name="ai" value="other"><span><b>Another AI</b><i>OpenAI, xAI, OpenRouter or Groq key.</i></span></label>
+      </div>
+      <div id="keyPart" class="form">
+        <label class="field" id="otherPart" hidden><span>Company</span>
+          <select id="other">
+            <option value="openai">OpenAI (ChatGPT API)</option>
+            <option value="xai">xAI (Grok API)</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="groq">Groq</option>
+          </select>
+        </label>
+        <label class="field"><span>Your key</span><input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key"></label>
+        <p class="hint" id="keyHint"></p>
+      </div>
+      <div id="localPart" class="form" hidden>
+        <p class="hint" id="localHint">Looking for Ollama on this computer…</p>
+        <label class="field"><span>Model</span><select id="localModel"></select></label>
+      </div>
+      <p class="err" id="setupErr" role="alert"></p>
+      <div class="row"><button class="ghost" type="button" data-back="1">Back</button><button id="save" class="primary" type="button">Continue</button></div>
+      <p class="fine">Your key stays in Chrome on this computer and is only sent to the AI company you picked. You won't need to type it again.</p>
+    </div>
+
+    <div class="step" data-step="3" hidden>
+      <h1>Choose your Bots</h1>
+      <p class="lead">Add the ones you want. You can add more any time with +.</p>
+      <input id="findStart" class="find" type="search" placeholder="Find a Bot for any job" aria-label="Find a Bot">
+      <div id="startBots" class="gallery"></div>
+      <div class="dock"><span id="pickedCount">None added yet</span><button id="startChat" class="primary" type="button" disabled>Start chatting</button></div>
+    </div>
+  </section>
+
+  <!-- Chat -->
+  <section id="chat" class="chat" hidden>
+    <nav class="strip" aria-label="Your Bots">
+      <div id="strip" class="strip-faces"></div>
+      <button id="addBot" class="strip-btn" type="button" title="Add Bots" aria-label="Add Bots"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="setBtn" class="strip-me" type="button" title="Settings" aria-label="Settings"></button>
+    </nav>
+    <header class="top">
+      <div class="chip"><span class="face" id="botFace"></span><span id="botName"></span></div>
+    </header>
+    <main id="msgs" class="msgs" aria-live="polite"></main>
+    <footer class="foot">
+      <div class="modes"><button id="usePage" class="page" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5" stroke-linecap="round"/></svg><span>Use this page</span></button><button id="doIt" class="page" type="button" aria-pressed="false" title="Let the Bot click, type and scroll in this tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4v9l2.5-2.2L13.8 16l2-.9-2.3-5H17z"/></svg><span>Do it for me</span></button></div>
+      <div class="box">
+        <button id="newBtn" class="cbtn" type="button" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+        <textarea id="text" rows="1" placeholder="Message" aria-label="Message"></textarea>
+        <button id="send" class="send" type="button" aria-label="Send"></button>
+      </div>
+    </footer>
+
+    <!-- Add Bots -->
+    <div id="picker" class="sheet" hidden>
+      <div class="sheet-head"><h2>Add Bots</h2><button class="ghost" type="button" data-close>Done</button></div>
+      <input id="find" class="find" type="search" placeholder="Find a Bot for any job" aria-label="Find a Bot">
+      <div id="bots" class="gallery"></div>
+    </div>
+
+    <!-- Settings -->
+    <div id="settings" class="sheet" hidden>
+      <div class="sheet-head"><h2>Settings</h2><button class="ghost" type="button" data-close>Done</button></div>
+      <div class="card">
+        <div class="line"><span><b id="meName"></b><i id="meEmail"></i></span></div>
+        <div class="line"><span><b>AI</b><i id="aiName"></i></span><button class="ghost" type="button" id="changeAi">Change</button></div>
+        <div class="line" id="modelBox" hidden></div>
+        <div class="line"><span><b>What your Bots remember</b><i id="memList"></i></span><button class="ghost" type="button" id="forget">Forget all</button></div>
+      </div>
+      <div class="card">
+        <div class="line"><span><b>Your Bots</b><i>Long-press or right-click a face in the strip to take it off.</i></span></div>
+      </div>
+      <button class="ghost danger" type="button" id="signOut">Sign out of Bot Chat</button>
+    </div>
+  </section>
+  <script src="bots.js"></script>
+  <script src="agent.js"></script>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

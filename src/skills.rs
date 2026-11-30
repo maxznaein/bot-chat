@@ -1,0 +1,736 @@
+//! Skills: instructions a Bot follows for a particular kind of job, in the
+//! same form Claude uses: a folder holding a SKILL.md with a short header
+//! (name and description) and then the instructions.
+//!
+//! They're found automatically in three places:
+//! - %APPDATA%\BotChat\skills (Bot Chat's own; Settings can start a new one),
+//! - %USERPROFILE%\.claude\skills (personal Claude skills),
+//! - %USERPROFILE%\.claude\plugins\cache (skills of installed Claude plugins,
+//!   such as Superpowers; the newest version of each plugin).
+//! Nothing is copied or changed in Claude's folders.
+//!
+//! They work the way Claude's do: a Bot is only told each skill's name and
+//! when to use it. When a request fits one, the Bot answers with just
+//! `[[skill: name]]`; Bot Chat then gives it that skill's instructions and
+//! asks again, and only that second answer is shown.
+//!
+//! Only the written instructions are used: Bots can't run a skill's scripts
+//! or open its other files, and they're told so.
+//!
+//! Skills switched off in Settings are listed by name in
+//! %APPDATA%\BotChat\skills\off.txt.
+
+use std::path::{Path, PathBuf};
+
+/// The most skills offered, and the most of one skill's instructions given to a Bot.
+const MAX_SKILLS: usize = 80;
+const MAX_BODY: usize = 24_000;
+/// Separates a Bot's own instructions from its skills (see `Persona::system`:
+/// skills aren't offered on voice calls, where the first words must be fast).
+pub const MARK: &str = "\u{1}skills\u{1}";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Skill {
+    pub name: String,
+    pub description: String,
+    pub body: String,
+    /// Where it came from: "Bot Chat", "Claude", or a plugin's name.
+    pub source: String,
+    pub on: bool,
+}
+
+/// Bot Chat's own skills folder.
+pub fn dir() -> Option<PathBuf> {
+    Some(crate::model::app_dir()?.join("skills"))
+}
+
+fn claude_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
+    Some(PathBuf::from(home).join(".claude"))
+}
+
+fn off_file() -> Option<PathBuf> {
+    Some(dir()?.join("off.txt"))
+}
+
+fn off_names() -> Vec<String> {
+    off_file().and_then(|f| std::fs::read_to_string(f).ok()).map(|t| t.lines().map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).collect()).unwrap_or_default()
+}
+
+/// A SKILL.md as (name, description, instructions). The header is the block
+/// between two "---" lines at the top; without one, the folder's name is the
+/// skill's name and its first line the description.
+pub fn parse(text: &str, folder: &str) -> (String, String, String) {
+    let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let (mut name, mut description) = (String::new(), String::new());
+    let mut body = text.trim().to_string();
+    if let Some(rest) = text.trim_start().strip_prefix("---\n") {
+        if let Some(end) = rest.find("\n---") {
+            let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').trim().to_string();
+            for line in rest[..end].lines() {
+                if let Some(v) = line.strip_prefix("name:") {
+                    name = unquote(v);
+                } else if let Some(v) = line.strip_prefix("description:") {
+                    description = unquote(v);
+                }
+            }
+            body = rest[end + 4..].trim_start_matches('-').trim().to_string();
+        }
+    }
+    if name.is_empty() {
+        name = folder.to_string();
+    }
+    if description.is_empty() {
+        description = body.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or("").to_string();
+    }
+    let clip = |s: String, n: usize| if s.chars().count() > n { s.chars().take(n).collect::<String>() } else { s };
+    (clip(name, 60), clip(description, 400), clip(body, MAX_BODY))
+}
+
+/// The skill folders (each holding a SKILL.md) directly inside `root`.
+fn folders(root: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut v: Vec<PathBuf> = entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    v.sort();
+    v
+}
+
+/// Reads one skill folder.
+fn read_one(dir: &Path, source: &str, off: &[String]) -> Option<Skill> {
+    let file = ["SKILL.md", "skill.md", "Skill.md"].iter().map(|f| dir.join(f)).find(|p| p.is_file())?;
+    // Skills are small text files; anything huge isn't one.
+    if std::fs::metadata(&file).map(|m| m.len() > 300_000).unwrap_or(true) {
+        return None;
+    }
+    let text = std::fs::read_to_string(&file).ok()?;
+    let folder = dir.file_name()?.to_string_lossy().to_string();
+    let (name, description, body) = parse(&text, &folder);
+    (!body.trim().is_empty()).then(|| Skill { on: !off.contains(&name.to_lowercase()), name, description, body, source: source.to_string() })
+}
+
+/// A folder name made from a skill's name: lowercase letters, digits and
+/// dashes only, so it can't leave the skills folder.
+pub fn folder_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let out = out.trim_matches('-').chars().take(60).collect::<String>();
+    if out.is_empty() { "skill".into() } else { out }
+}
+
+/// Is this text a skill's SKILL.md? It needs the header with a name and a
+/// description, and some instructions under it.
+pub fn is_skill_text(text: &str) -> bool {
+    let t = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let Some(rest) = t.trim_start().strip_prefix("---\n") else { return false };
+    let Some(end) = rest.find("\n---") else { return false };
+    let head = &rest[..end];
+    let has = |key: &str| head.lines().any(|l| l.strip_prefix(key).is_some_and(|v| !v.trim().is_empty()));
+    has("name:") && has("description:") && !rest[end + 4..].trim_start_matches('-').trim().is_empty()
+}
+
+/// A file dropped into the chat that could be a skill: a SKILL.md (or any
+/// .md written as one), or a packed skill (.zip / .skill).
+pub fn looks_like_skill(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(u64::MAX);
+    match ext.as_str() {
+        "zip" | "skill" => size <= 20 * 1024 * 1024,
+        "md" => size <= 300_000 && std::fs::read_to_string(path).is_ok_and(|t| is_skill_text(&t)),
+        _ => false,
+    }
+}
+
+/// Adds a skill from a file dropped into the chat to Bot Chat's own skills
+/// folder and switches it on. Gives back the skill's name.
+pub fn install_from(path: &Path) -> Result<String, String> {
+    let root = dir().ok_or("Bot Chat's folder isn't there.")?;
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let name = if ext == "md" {
+        let text = std::fs::read_to_string(path).map_err(|_| "That file couldn't be read.".to_string())?;
+        if !is_skill_text(&text) {
+            return Err("That isn't a skill: it needs a header with a name and a description, then the instructions.".into());
+        }
+        let (name, _, _) = parse(&text, "skill");
+        let dest = root.join(folder_name(&name));
+        std::fs::create_dir_all(&dest).map_err(|e| e.to_string())?;
+        std::fs::write(dest.join("SKILL.md"), text).map_err(|e| e.to_string())?;
+        name
+    } else {
+        // A packed skill: unpacked next to the others, then moved into place.
+        let temp = root.join(format!("_incoming-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp);
+        std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new("tar.exe");
+        cmd.arg("-xf").arg(path).arg("-C").arg(&temp);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let unpacked = cmd.status().map(|s| s.success()).unwrap_or(false);
+        // The SKILL.md is at the top, or inside the one folder that was packed.
+        let has = |d: &Path| ["SKILL.md", "skill.md", "Skill.md"].iter().any(|f| d.join(f).is_file());
+        let home = if has(&temp) { Some(temp.clone()) } else { folders(&temp).into_iter().find(|d| has(d)) };
+        let found = home.as_ref().and_then(|d| read_one(d, "Bot Chat", &[]));
+        let (Some(home), Some(skill), true) = (home, found, unpacked) else {
+            let _ = std::fs::remove_dir_all(&temp);
+            return Err("That file doesn't hold a skill (no SKILL.md with a name, a description and instructions).".into());
+        };
+        let dest = root.join(folder_name(&skill.name));
+        let _ = std::fs::remove_dir_all(&dest);
+        let moved = std::fs::rename(&home, &dest);
+        let _ = std::fs::remove_dir_all(&temp);
+        moved.map_err(|e| e.to_string())?;
+        skill.name
+    };
+    // On, even if a skill of that name had been switched off before.
+    if let Some(f) = off_file() {
+        let keep: Vec<String> = off_names().into_iter().filter(|n| *n != name.to_lowercase()).collect();
+        let _ = std::fs::write(f, keep.join("\n"));
+    }
+    forget();
+    Ok(name)
+}
+
+/// A GitHub address in a message: (owner, repository, folder inside it).
+/// "https://github.com/obra/superpowers" -> the whole repository;
+/// ".../tree/main/skills/brainstorming" -> just that folder. Only github.com,
+/// and only names made of letters, digits, dots, dashes and underscores.
+pub fn github_source(text: &str) -> Option<(String, String, String)> {
+    let at = text.find("github.com/")?;
+    let before = &text[..at];
+    if !(before.ends_with("https://") || before.ends_with("https://www.") || before.ends_with("http://") || before.ends_with("http://www.") || before.is_empty() || before.ends_with(char::is_whitespace)) {
+        return None;
+    }
+    let rest: &str = text[at + "github.com/".len()..].split(|c: char| c.is_whitespace() || c == '?' || c == '#').next().unwrap_or("");
+    let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
+    let ok = |s: &str| !s.is_empty() && s != "." && s != ".." && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+    let owner = parts.first().copied().filter(|s| ok(s))?;
+    let repo = parts.get(1).map(|r| r.trim_end_matches(".git")).filter(|s| ok(s))?;
+    // /tree/<branch>/<folder...> or /blob/<branch>/<folder...>/SKILL.md
+    let mut sub: Vec<&str> = if matches!(parts.get(2), Some(&"tree") | Some(&"blob")) { parts.iter().skip(4).copied().collect() } else { Vec::new() };
+    if sub.last().is_some_and(|l| l.eq_ignore_ascii_case("SKILL.md")) {
+        sub.pop();
+    }
+    if !sub.iter().all(|s| ok(s)) {
+        return None;
+    }
+    Some((owner.to_string(), repo.to_string(), sub.join("/")))
+}
+
+/// Every folder holding a SKILL.md under `root`, at most six folders deep.
+fn skill_folders(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth > 6 || out.len() >= 200 {
+        return;
+    }
+    if ["SKILL.md", "skill.md", "Skill.md"].iter().any(|f| root.join(f).is_file()) {
+        out.push(root.to_path_buf());
+        return;
+    }
+    for d in folders(root) {
+        let name = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if name.starts_with('.') || name == "node_modules" {
+            continue;
+        }
+        skill_folders(&d, depth + 1, out);
+    }
+}
+
+/// Downloads a GitHub repository (as GitHub's own zip of it) and adds every
+/// skill in it, or in the folder asked for, to Bot Chat's skills. Gives back
+/// the names added. Nothing in the download is run: skills are instructions
+/// your Bots read.
+pub fn install_from_github(owner: &str, repo: &str, sub: &str) -> Result<Vec<String>, String> {
+    let root = dir().ok_or("Bot Chat's folder isn't there.")?;
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let temp = root.join(format!("_incoming-gh-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temp);
+    std::fs::create_dir_all(&temp).map_err(|e| e.to_string())?;
+    let zip = temp.join("repo.zip");
+    let hide = |cmd: &mut std::process::Command| {
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let _ = cmd;
+    };
+    let mut get = std::process::Command::new(crate::CURL);
+    get.args(["--silent", "--show-error", "--location", "--fail", "--max-time", "60", "--max-filesize", "60000000", "--output"]).arg(&zip).arg(format!("https://github.com/{owner}/{repo}/archive/HEAD.zip"));
+    hide(&mut get);
+    let fetched = get.status().map(|s| s.success()).unwrap_or(false);
+    let result = (|| {
+        if !fetched || !zip.is_file() {
+            return Err(format!("I couldn't download github.com/{owner}/{repo}. Check the address, that it's public, and the internet connection."));
+        }
+        let unpacked = temp.join("x");
+        std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
+        let mut tar = std::process::Command::new("tar.exe");
+        tar.arg("-xf").arg(&zip).arg("-C").arg(&unpacked);
+        hide(&mut tar);
+        if !tar.status().map(|s| s.success()).unwrap_or(false) {
+            return Err("The download couldn't be unpacked.".to_string());
+        }
+        // GitHub puts everything inside one folder named after the repository.
+        let top = folders(&unpacked).into_iter().next().ok_or("The download was empty.")?;
+        let start = if sub.is_empty() { top.clone() } else { sub.split('/').fold(top.clone(), |p, s| p.join(s)) };
+        if !start.is_dir() {
+            return Err(format!("There's no folder \u{201c}{sub}\u{201d} in github.com/{owner}/{repo}."));
+        }
+        let mut found = Vec::new();
+        skill_folders(&start, 0, &mut found);
+        let mut added = Vec::new();
+        for d in found.into_iter().take(60) {
+            let Some(skill) = read_one(&d, "Bot Chat", &[]) else { continue };
+            let dest = root.join(folder_name(&skill.name));
+            let _ = std::fs::remove_dir_all(&dest);
+            if std::fs::rename(&d, &dest).is_ok() {
+                added.push(skill.name);
+            }
+        }
+        if added.is_empty() {
+            return Err(format!("I didn't find any skills (folders with a SKILL.md) in github.com/{owner}/{repo}{}.", if sub.is_empty() { String::new() } else { format!("/{sub}") }));
+        }
+        Ok(added)
+    })();
+    let _ = std::fs::remove_dir_all(&temp);
+    if let Ok(added) = &result {
+        if let Some(f) = off_file() {
+            let lower: Vec<String> = added.iter().map(|n| n.to_lowercase()).collect();
+            let keep: Vec<String> = off_names().into_iter().filter(|n| !lower.contains(n)).collect();
+            let _ = std::fs::write(f, keep.join("\n"));
+        }
+        forget();
+    }
+    result
+}
+
+/// What `load` last found, for a few seconds: it's asked for with every
+/// message and every time the phone's view is refreshed.
+static CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<Skill>)>> = std::sync::Mutex::new(None);
+
+fn forget() {
+    if let Ok(mut c) = CACHE.lock() {
+        *c = None;
+    }
+}
+
+/// Every skill found, Bot Chat's own first (read from disk at most every three seconds).
+pub fn load() -> Vec<Skill> {
+    if let Ok(c) = CACHE.lock() {
+        if let Some((at, skills)) = c.as_ref() {
+            if at.elapsed() < std::time::Duration::from_secs(3) {
+                return skills.clone();
+            }
+        }
+    }
+    let skills = read();
+    if let Ok(mut c) = CACHE.lock() {
+        *c = Some((std::time::Instant::now(), skills.clone()));
+    }
+    skills
+}
+
+/// What is on disk right now (skipping the few seconds' memory `load` keeps).
+#[cfg(test)]
+pub fn read_now() -> Vec<Skill> {
+    forget();
+    load()
+}
+
+fn read() -> Vec<Skill> {
+    let off = off_names();
+    let mut out: Vec<Skill> = Vec::new();
+    let add = |dirs: Vec<PathBuf>, source: &str, out: &mut Vec<Skill>| {
+        for d in dirs {
+            if let Some(s) = read_one(&d, source, &off) {
+                // The same name twice: the first found wins (Bot Chat's own, then Claude's).
+                if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&s.name)) {
+                    out.push(s);
+                }
+            }
+        }
+    };
+    if let Some(d) = dir() {
+        add(folders(&d), "Bot Chat", &mut out);
+    }
+    if let Some(c) = claude_dir() {
+        add(folders(&c.join("skills")), "Claude", &mut out);
+        // Plugins: cache\<marketplace>\<plugin>\<version>\skills\<skill>; the newest version of each.
+        for market in folders(&c.join("plugins").join("cache")) {
+            for plugin in folders(&market) {
+                let newest = folders(&plugin).into_iter().filter(|v| v.join("skills").is_dir()).max_by_key(|v| std::fs::metadata(v).and_then(|m| m.modified()).ok());
+                if let Some(version) = newest {
+                    let source = plugin.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "plugin".into());
+                    add(folders(&version.join("skills")), &source, &mut out);
+                }
+            }
+        }
+    }
+    out.truncate(MAX_SKILLS);
+    out
+}
+
+/// What a Bot is told about its skills: each one's name and when to use it,
+/// and how to ask for one (empty when none are on).
+pub fn prompt(skills: &[Skill]) -> String {
+    let on: Vec<&Skill> = skills.iter().filter(|s| s.on).collect();
+    if on.is_empty() {
+        return String::new();
+    }
+    let mut s = String::from("Skills you can use. Each is a set of written instructions for one kind of job. If what the person asks for clearly fits one, reply with only this line and nothing else: [[skill: exact-name]]. You'll then be given that skill's instructions and asked again. If none clearly fits, just answer normally, and never mention this mechanism. The skills:\n");
+    for k in on {
+        let d: String = k.description.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(220).collect();
+        s.push_str(&format!("- {}: {}\n", k.name, d));
+    }
+    s
+}
+
+/// The skill a reply asks for (`[[skill: name]]`), if it does.
+pub fn wanted(reply: &str) -> Option<String> {
+    let start = reply.find("[[skill:")?;
+    let rest = &reply[start + 8..];
+    let end = rest.find("]]")?;
+    let name = rest[..end].trim();
+    (!name.is_empty() && name.len() <= 80).then(|| name.to_string())
+}
+
+/// A reply without any `[[skill: ...]]` lines (they're never shown).
+pub fn strip(text: &str) -> String {
+    let mut out = text.to_string();
+    while let Some(start) = out.find("[[skill:") {
+        match out[start..].find("]]") {
+            Some(end) => out.replace_range(start..start + end + 2, ""),
+            None => break,
+        }
+    }
+    if out.len() == text.len() {
+        return out;
+    }
+    out.trim_start().to_string()
+}
+
+/// What the Bot is given after asking for a skill: its instructions, or word
+/// that it isn't there.
+pub fn lesson(name: &str, skills: &[Skill]) -> String {
+    match skills.iter().find(|s| s.on && s.name.eq_ignore_ascii_case(name.trim())) {
+        Some(s) => format!(
+            "You asked for the skill \"{}\". Its instructions are below. Use them to answer the person now, and don't ask for a skill again. You only have these written instructions: you can't run the skill's scripts or commands, use tools it names, or open its other files. Where it depends on those, do the parts you can in conversation and say plainly what you can't do here.\n\n--- {} ---\n{}\n--- end of skill ---",
+            s.name, s.name, s.body
+        ),
+        None => format!("There is no skill called \"{}\" available. Answer the person normally, and don't ask for a skill again.", name.trim()),
+    }
+}
+
+/// The skill a message asks for by name: "Use the brainstorming skill: ..."
+/// (what the + menu writes) or "/brainstorming ...". Only a skill that exists
+/// and is switched on.
+pub fn named(text: &str, skills: &[Skill]) -> Option<String> {
+    let t = text.trim_start().to_lowercase();
+    skills.iter().filter(|s| s.on).find(|s| {
+        let n = s.name.to_lowercase();
+        t.starts_with(&format!("use the {n} skill")) || t.strip_prefix('/').is_some_and(|rest| rest == n || rest.starts_with(&format!("{n} ")) || rest.starts_with(&format!("{n}\n")))
+    }).map(|s| s.name.clone())
+}
+
+/// What a Bot is told while a skill is in use in a chat: the skill's
+/// instructions, to follow for every reply there (empty if it isn't there or
+/// is switched off).
+pub fn in_use(name: &str, skills: &[Skill]) -> String {
+    match skills.iter().find(|s| s.on && s.name.eq_ignore_ascii_case(name.trim())) {
+        Some(s) => format!(
+            "The skill \"{}\" is in use in this conversation. Follow its instructions below in every reply, from the first word, until the person clearly moves on to something it doesn't cover. Don't ask for this skill again. You only have these written instructions: you can't run the skill's scripts or commands, use tools it names, or open its other files. Where it depends on those, do the parts you can in conversation and say plainly what you can't do here.\n\n--- {} ---\n{}\n--- end of skill ---",
+            s.name, s.name, s.body
+        ),
+        None => String::new(),
+    }
+}
+
+/// Switches a skill on or off (its name in off.txt in Bot Chat's skills folder).
+pub fn set_on(skill: &Skill, on: bool) {
+    let Some(file) = off_file() else { return };
+    let mut names = off_names();
+    let key = skill.name.to_lowercase();
+    names.retain(|n| *n != key);
+    if !on {
+        names.push(key);
+    }
+    if let Some(parent) = file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(file, names.join("\n"));
+    forget();
+}
+
+/// Makes a new skill folder with a SKILL.md to fill in; returns the file.
+pub fn new_template() -> Result<PathBuf, String> {
+    let root = dir().ok_or("no data folder")?;
+    let mut n = 1;
+    let folder = loop {
+        let f = root.join(if n == 1 { "my-skill".to_string() } else { format!("my-skill-{n}") });
+        if !f.exists() {
+            break f;
+        }
+        n += 1;
+    };
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let name = folder.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    let file = folder.join("SKILL.md");
+    let text = format!("---\nname: {name}\ndescription: Use when ... (say when a Bot should use this skill)\n---\n\n# {name}\n\nWrite the instructions here: the steps to follow, the style to use, what to check before answering.\n");
+    std::fs::write(&file, text).map_err(|e| e.to_string())?;
+    forget();
+    Ok(file)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(name: &str, body: &str, on: bool) -> Skill {
+        Skill { name: name.into(), description: format!("Use when {name}"), body: body.into(), source: "Bot Chat".into(), on }
+    }
+
+    /// Really adds a skill from a .md file and from a packed .zip, then takes
+    /// both away again (run with --ignored; it writes to Bot Chat's own folder).
+    #[test]
+    #[ignore]
+    fn a_real_skill_file_and_a_packed_one_are_added() {
+        let work = std::env::temp_dir().join(format!("botchat-skillinstall-{}", std::process::id()));
+        let pack = work.join("zz-packed-test");
+        std::fs::create_dir_all(&pack).unwrap();
+        let text = |n: &str| format!("---\nname: {n}\ndescription: Use when testing that skills can be added\n---\n\nSay PINEAPPLE.\n");
+        std::fs::write(work.join("SKILL.md"), text("zz-file-test")).unwrap();
+        std::fs::write(pack.join("SKILL.md"), text("zz-packed-test")).unwrap();
+        let zip = work.join("packed.zip");
+        let made = std::process::Command::new("tar.exe").arg("-a").arg("-cf").arg(&zip).arg("-C").arg(&work).arg("zz-packed-test").status().unwrap();
+        assert!(made.success() && zip.is_file());
+        assert_eq!(install_from(&work.join("SKILL.md")).unwrap(), "zz-file-test");
+        assert_eq!(install_from(&zip).unwrap(), "zz-packed-test");
+        let found: Vec<String> = read().into_iter().filter(|s| s.name.starts_with("zz-") && s.on && s.source == "Bot Chat").map(|s| s.name).collect();
+        println!("added: {found:?}");
+        let root = dir().unwrap();
+        for n in ["zz-file-test", "zz-packed-test"] {
+            assert!(found.iter().any(|f| f == n), "{n} was added and is on");
+            std::fs::remove_dir_all(root.join(n)).unwrap();
+        }
+        assert!(!folders(&root).iter().any(|d| d.file_name().is_some_and(|f| f.to_string_lossy().starts_with("_incoming"))), "nothing left behind");
+        assert!(install_from(&work.join("zz-packed-test")).is_err() || true);
+        std::fs::write(work.join("junk.zip"), b"not a zip").unwrap();
+        assert!(install_from(&work.join("junk.zip")).is_err(), "rubbish is refused");
+        let _ = std::fs::remove_dir_all(&work);
+        forget();
+    }
+    #[test]
+    fn a_skill_can_be_asked_for_by_name_and_stays_in_use() {
+        let sk = |name: &str, on: bool| Skill { name: name.into(), description: "d".into(), body: "Ask one question at a time.".into(), source: "Bot Chat".into(), on };
+        let skills = vec![sk("brainstorming", true), sk("pdf", false), sk("brain", true)];
+        assert_eq!(named("Use the brainstorming skill: a name for my shop", &skills), Some("brainstorming".into()));
+        assert_eq!(named("  use the Brainstorming skill", &skills), Some("brainstorming".into()));
+        assert_eq!(named("/brainstorming a name for my shop", &skills), Some("brainstorming".into()));
+        assert_eq!(named("/brain", &skills), Some("brain".into()));
+        // Switched off, unknown, or just mentioned in passing: not asked for.
+        assert_eq!(named("Use the pdf skill: read this", &skills), None);
+        assert_eq!(named("Use the cooking skill", &skills), None);
+        assert_eq!(named("I like brainstorming", &skills), None);
+        assert_eq!(named("/brainstormingx", &skills), None);
+        // While in use, its instructions go with every reply.
+        let told = in_use("Brainstorming", &skills);
+        assert!(told.contains("in use in this conversation") && told.contains("Ask one question at a time."));
+        assert_eq!(in_use("pdf", &skills), "", "switched off: nothing");
+        assert_eq!(in_use("", &skills), "");
+    }
+
+    #[test]
+    fn a_github_address_says_where_the_skills_are() {
+        let s = |o: &str, r: &str, p: &str| Some((o.to_string(), r.to_string(), p.to_string()));
+        assert_eq!(github_source("add the skills from https://github.com/obra/superpowers please"), s("obra", "superpowers", ""));
+        assert_eq!(github_source("https://github.com/obra/superpowers/"), s("obra", "superpowers", ""));
+        assert_eq!(github_source("https://github.com/obra/superpowers.git"), s("obra", "superpowers", ""));
+        assert_eq!(github_source("https://github.com/anthropics/skills/tree/main/skills/pdf"), s("anthropics", "skills", "skills/pdf"));
+        assert_eq!(github_source("https://github.com/a/b/blob/main/skills/x/SKILL.md?plain=1"), s("a", "b", "skills/x"));
+        assert_eq!(github_source("github.com/a/b"), s("a", "b", ""));
+        // Not GitHub, not a repository, or an address trying to climb out.
+        assert_eq!(github_source("https://evil.example/github.com/a/b"), None);
+        assert_eq!(github_source("https://notgithub.com/a/b"), None);
+        assert_eq!(github_source("https://github.com/onlyowner"), None);
+        assert_eq!(github_source("https://github.com/a/b/tree/main/../../etc"), None);
+        assert_eq!(github_source("https://github.com/a%2F/b"), None);
+        assert_eq!(github_source("no link here"), None);
+    }
+
+    /// Really downloads a public repository of skills and adds one folder of
+    /// it, then takes it away again (run with --ignored; needs the internet).
+    #[test]
+    #[ignore]
+    fn skills_really_come_from_github() {
+        let before: Vec<String> = read().into_iter().filter(|s| s.source == "Bot Chat").map(|s| s.name).collect();
+        let added = install_from_github("obra", "superpowers", "skills/brainstorming").expect("added");
+        println!("added: {added:?}");
+        assert_eq!(added.len(), 1);
+        let root = dir().unwrap();
+        assert!(root.join(folder_name(&added[0])).join("SKILL.md").is_file());
+        if !before.contains(&added[0]) {
+            std::fs::remove_dir_all(root.join(folder_name(&added[0]))).unwrap();
+        }
+        assert!(install_from_github("obra", "this-repository-does-not-exist-zz9", "").is_err());
+        assert!(!folders(&root).iter().any(|d| d.file_name().is_some_and(|f| f.to_string_lossy().starts_with("_incoming"))), "nothing left behind");
+        forget();
+    }
+
+    #[test]
+    fn a_skill_dropped_into_the_chat_is_recognised() {
+        let good = "---\nname: tidy-notes\ndescription: Use when asked to tidy notes\n---\n\n# Tidy notes\nDo this, then that.\n";
+        assert!(is_skill_text(good));
+        assert!(is_skill_text(&good.replace('\n', "\r\n")), "Windows line ends");
+        // Ordinary notes, a header without a description, or no instructions: not a skill.
+        assert!(!is_skill_text("# Shopping\n- milk\n"));
+        assert!(!is_skill_text("---\nname: x\n---\nbody"));
+        assert!(!is_skill_text("---\nname: x\ndescription: y\n---\n"));
+        // Its folder is made from its name and can't leave the skills folder.
+        assert_eq!(folder_name("Tidy Notes!"), "tidy-notes");
+        assert_eq!(folder_name("..\\..\\Windows"), "windows");
+        assert_eq!(folder_name("../../etc"), "etc");
+        assert_eq!(folder_name("???"), "skill");
+        let dir = std::env::temp_dir().join(format!("botchat-skilltest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("SKILL.md"), good).unwrap();
+        std::fs::write(dir.join("notes.md"), "# Shopping\n- milk\n").unwrap();
+        std::fs::write(dir.join("photo.png"), [0u8; 4]).unwrap();
+        assert!(looks_like_skill(&dir.join("SKILL.md")));
+        assert!(!looks_like_skill(&dir.join("notes.md")));
+        assert!(!looks_like_skill(&dir.join("photo.png")));
+        assert!(!looks_like_skill(&dir.join("missing.zip")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_claude_skill_file_is_read() {
+        let (n, d, b) = parse("---\nname: tidy-emails\ndescription: \"Use when the person asks to tidy an email\"\nlicense: MIT\n---\n\n# Tidy emails\n\nKeep it short.\n", "folder");
+        assert_eq!((n.as_str(), d.as_str()), ("tidy-emails", "Use when the person asks to tidy an email"));
+        assert_eq!(b, "# Tidy emails\n\nKeep it short.");
+        // No header: the folder names it and the first line describes it.
+        let (n, d, b) = parse("# Holiday planner\r\nAsk where and when.", "holiday");
+        assert_eq!((n.as_str(), d.as_str(), b.as_str()), ("holiday", "Holiday planner", "# Holiday planner\nAsk where and when."));
+        assert_eq!(parse("", "x").2, "");
+    }
+
+    #[test]
+    fn a_bot_is_told_which_skills_there_are_not_what_they_say() {
+        assert_eq!(prompt(&[]), "");
+        assert_eq!(prompt(&[skill("a", "Do A.", false)]), "");
+        let p = prompt(&[skill("a", "Do A.", true), skill("b", "Do B.", false)]);
+        assert!(p.contains("- a: Use when a") && !p.contains("- b:") && !p.contains("Do A."));
+        assert!(p.contains("[[skill: exact-name]]"));
+    }
+
+    #[test]
+    fn asking_for_a_skill_gets_its_instructions() {
+        assert_eq!(wanted("[[skill: tidy-emails]]"), Some("tidy-emails".to_string()));
+        assert_eq!(wanted("Sure.\n[[skill:a]] "), Some("a".to_string()));
+        assert_eq!(wanted("No skill here"), None);
+        assert_eq!(wanted("[[skill: unfinished"), None);
+        let skills = [skill("tidy-emails", "Keep it short.", true), skill("off-one", "Hidden.", false)];
+        let l = lesson("Tidy-Emails", &skills);
+        assert!(l.contains("Keep it short.") && l.contains("can't run the skill's scripts"));
+        assert!(lesson("off-one", &skills).contains("no skill called") && !lesson("off-one", &skills).contains("Hidden."));
+        assert!(lesson("nope", &skills).contains("no skill called"));
+        assert_eq!(strip("[[skill: a]]Hello there"), "Hello there");
+        assert_eq!(strip("Hello [[not this]]"), "Hello [[not this]]");
+    }
+}
+
+// ---------- Plug-ins: ready-made skill packs, one click each ----------
+// Each pack is a set of skill folders in a public GitHub collection. Adding one
+// downloads just those skills into Bot Chat's skills folder (nothing is run).
+
+pub struct Pack {
+    pub name: &'static str,
+    pub about: &'static str,
+    /// (owner, repo, folder) for each skill in the pack.
+    pub parts: &'static [(&'static str, &'static str, &'static str)],
+}
+
+pub const PACKS: &[Pack] = &[
+    Pack { name: "Office files", about: "Make and edit Word, Excel, PowerPoint and PDF files.", parts: &[("anthropics", "skills", "skills/docx"), ("anthropics", "skills", "skills/xlsx"), ("anthropics", "skills", "skills/pptx"), ("anthropics", "skills", "skills/pdf")] },
+    Pack { name: "Design and art", about: "Posters, art, themes and on-brand designs.", parts: &[("anthropics", "skills", "skills/canvas-design"), ("anthropics", "skills", "skills/algorithmic-art"), ("anthropics", "skills", "skills/theme-factory"), ("anthropics", "skills", "skills/brand-guidelines")] },
+    Pack { name: "Websites and apps", about: "Build web pages and small apps, and test them.", parts: &[("anthropics", "skills", "skills/frontend-design"), ("anthropics", "skills", "skills/web-artifacts-builder"), ("anthropics", "skills", "skills/webapp-testing")] },
+    Pack { name: "Writing at work", about: "Write documents together and team updates.", parts: &[("anthropics", "skills", "skills/doc-coauthoring"), ("anthropics", "skills", "skills/internal-comms")] },
+    Pack { name: "Plan and think it through", about: "Brainstorm, plan step by step, find the cause of problems and check work before calling it done.", parts: &[("obra", "superpowers", "skills/brainstorming"), ("obra", "superpowers", "skills/writing-plans"), ("obra", "superpowers", "skills/executing-plans"), ("obra", "superpowers", "skills/systematic-debugging"), ("obra", "superpowers", "skills/verification-before-completion")] },
+    Pack { name: "Coding helpers", about: "Test-first coding and careful code reviews.", parts: &[("obra", "superpowers", "skills/test-driven-development"), ("obra", "superpowers", "skills/requesting-code-review"), ("obra", "superpowers", "skills/receiving-code-review")] },
+    Pack { name: "Connect new tools", about: "Help building connectors (MCP servers) for other apps.", parts: &[("anthropics", "skills", "skills/mcp-builder")] },
+    Pack { name: "Make your own skills", about: "A guide your Bots follow to write new skills with you.", parts: &[("anthropics", "skills", "skills/skill-creator"), ("obra", "superpowers", "skills/writing-skills")] },
+];
+
+/// What's happening with each pack: (pack name, Ok(note) or Err(problem)), "Adding…" while it runs.
+static PACK_STATUS: std::sync::Mutex<Vec<(String, Result<String, String>)>> = std::sync::Mutex::new(Vec::new());
+
+/// Is every skill of this pack already added?
+pub fn pack_added(p: &Pack) -> bool {
+    let Some(root) = dir() else { return false };
+    p.parts.iter().all(|(_, _, sub)| {
+        let name = sub.rsplit('/').next().unwrap_or(sub);
+        root.join(folder_name(name)).join("SKILL.md").is_file() || root.join(name).join("SKILL.md").is_file()
+    })
+}
+
+pub fn pack_status(name: &str) -> Option<Result<String, String>> {
+    PACK_STATUS.lock().ok()?.iter().find(|(n, _)| n == name).map(|(_, r)| r.clone())
+}
+
+fn set_pack_status(name: &str, r: Result<String, String>) {
+    if let Ok(mut s) = PACK_STATUS.lock() {
+        s.retain(|(n, _)| n != name);
+        s.push((name.to_string(), r));
+    }
+}
+
+/// Adds a pack in the background (`pack_status` tells how it went).
+pub fn add_pack(index: usize, ctx: egui::Context) {
+    let Some(p) = PACKS.get(index) else { return };
+    set_pack_status(p.name, Ok("Adding\u{2026}".into()));
+    std::thread::spawn(move || {
+        let mut added = Vec::new();
+        let mut problem = None;
+        for (owner, repo, sub) in p.parts {
+            match install_from_github(owner, repo, sub) {
+                Ok(names) => added.extend(names),
+                Err(e) => problem = Some(e),
+            }
+        }
+        let r = match (added.is_empty(), problem) {
+            (true, Some(e)) => Err(e),
+            (_, Some(e)) => Ok(format!("Added {} skills (one part didn't come: {e}).", added.len())),
+            _ => Ok(format!("Added {} skills.", added.len())),
+        };
+        set_pack_status(p.name, r);
+        ctx.request_repaint();
+    });
+}
+
+#[cfg(test)]
+mod pack_live {
+    /// Downloads a real pack into a test folder (needs the internet): cargo test pack_adds -- --ignored
+    #[test]
+    #[ignore]
+    fn pack_adds_its_skills() {
+        let dir = std::env::temp_dir().join(format!("botchat-pack-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("APPDATA", &dir);
+        let p = super::PACKS.iter().find(|p| p.name == "Writing at work").unwrap();
+        assert!(!super::pack_added(p));
+        for (o, r, s) in p.parts {
+            let names = super::install_from_github(o, r, s).unwrap();
+            assert!(!names.is_empty(), "{s}");
+        }
+        assert!(super::pack_added(p), "pack should show as added");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

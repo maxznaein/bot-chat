@@ -1,0 +1,45 @@
+[package]
+name = "bot-chat-app"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "bot-chat"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.37"
+egui = "0.37"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Saved keys: Windows Credential Manager, the Mac Keychain (Linux uses src/filestore.rs).
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
+
+tiny_http = "0.12"
+flate2 = "1"
+qrcode = { version = "0.14", default-features = false }
+getrandom = "0.3"
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+[target.'cfg(windows)'.dependencies]
+wasapi = "0.27"
+# Secure connections to a Bot computer people set up themselves (uses Windows' own security, so it adds little).
+native-tls = "0.2"
+
+[profile.release]
+opt-level = 2
+strip = true
+codegen-units = 1
+lto = "thin"
+
+
+[profile.small]
+inherits = "release"
+opt-level = "z"
+lto = "fat"
+panic = "abort"

@@ -1,0 +1,59 @@
+{
+  "manifest_version": 3,
+  "name": "Bot Chat",
+  "short_name": "Bot Chat",
+  "version": "1.1.0",
+  "description": "Chat with your Bots in Chrome's side panel: help with the page you're on, with your own AI key or AI on your PC.",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Open Bot Chat",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "activeTab",
+    "scripting",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://api.anthropic.com/*",
+    "https://api.oneprovider.dev/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.x.ai/*",
+    "https://openrouter.ai/*",
+    "https://api.groq.com/*",
+    "http://localhost:11434/*",
+    "http://127.0.0.1:11434/*",
+    "http://localhost:8787/*",
+    "http://127.0.0.1:8787/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+B"
+      },
+      "description": "Open Bot Chat"
+    }
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsaXaUc5zpUa1wsBGLzzcUaG6kbDX90GLkzxMQhEK9mEe6uzCmxshOqFRbXLH8YJbPOiLvNGZTrrqu7oLkvQKz+iUO7ZvJRmq3GY6gY1bmqO0b6zDov26P6UdEdUTEppxK7X/5Ivkhtz0h7l27m87U5+JsvRM/ZLwERF0v9M4fqpI/5SNIj+vB6i2r/R3cYiVFXdOgWUPKSya+FSf+E3np3MFfqp20fD6nGXHT/p03PDBZp28T14av6wEac0ZJnxhgNklnXDfsldIW95q9c+IVhxcOO97aqETHQQjxbYrdqFH6JJyeKsdWgpJMkB3koBT4ECIaLEqZBCpjnkmdGgxWQIDAQAB"
+}

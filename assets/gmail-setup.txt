@@ -1,0 +1,67 @@
+Connecting Gmail to Bot Chat (read only)
+=========================================
+
+Bot Chat signs in to Gmail the proper way, with "Sign in with Google". For
+that, Google wants to know which app is asking, so you register Bot Chat with
+Google once. It is free. It takes about ten minutes. You only do it once.
+
+What Bots can then do: search and read your email when you ask.
+What they cannot do: send, delete, mark or change email. Bot Chat only asks
+Google for permission to read.
+
+Part 1 - register Bot Chat with Google
+--------------------------------------
+1. Open  https://console.cloud.google.com  and sign in with the Google account
+   whose Gmail you want to connect.
+2. At the top, click the project box, then "New project". Name it  Bot Chat
+   and press Create. Make sure that project is the one selected.
+3. In the search box at the top type  Gmail API , open it, and press Enable.
+4. In the menu open "APIs & Services", then "OAuth consent screen" (it may be
+   called "Google Auth Platform"). Press Get started.
+   - App name: Bot Chat
+   - User support email: your own email
+   - Audience: External
+   - Contact email: your own email
+   - Agree to the policy and press Create.
+5. Still there, open "Audience", and under "Test users" press "Add users".
+   Add your own Gmail address and save.
+6. Open "Clients" (or "Credentials"), press "Create client" (or "Create
+   credentials" then "OAuth client ID").
+   - Application type: Desktop app
+   - Name: Bot Chat
+   - Press Create.
+7. Google shows a "Client ID" and a "Client secret". Keep that window open, or
+   press "Download JSON" so you have them.
+
+Part 2 - connect in Bot Chat
+----------------------------
+8. In Bot Chat open Settings > General and find "Gmail".
+9. Paste the Client ID into "Client ID" and the Client secret into "Client
+   secret". Press Connect.
+10. Your browser opens Google's own sign-in page. Choose your account.
+11. Google says "Google hasn't verified this app". That is expected: it is
+    your own app. Press Continue.
+12. Google shows what Bot Chat is asking for: "Read your email". Press
+    Continue (or Allow).
+13. The browser says Gmail is connected. Go back to Bot Chat: the Gmail card
+    says "Connected as" and your address.
+
+Using it
+--------
+Ask any Bot things like:
+  "Do I have any unread emails from Amazon this week?"
+  "What did the last email from my landlord say?"
+
+Good to know
+------------
+- While your Google project is in "Testing", Google ends the sign-in after
+  7 days. Bot Chat will say "Gmail needs connecting again"; press Connect
+  again. To stop that, open "Audience" in the Google console and press
+  "Publish app". You will still see the "hasn't verified" page when you
+  connect; that is fine for an app only you use.
+- The sign-in is kept in Windows Credential Manager on this PC, never in a
+  file. Bot Chat never sees your Google password.
+- Disconnect in Settings > General > Gmail at any time. You can also remove
+  Bot Chat at  https://myaccount.google.com/connections .
+- Emails a Bot reads are sent to the AI that Bot runs on (Claude, ChatGPT or
+  Gemini) so it can answer you, the same as anything else in the chat.
