@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://maxznaein.github.io/bot-chat/sitemap.xml
