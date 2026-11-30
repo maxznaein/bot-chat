@@ -1,6 +1,11 @@
 # Bot Chat: a free AI agent app for your desktop
 
-**[Website and download](https://maxznaein.github.io/bot-chat/)** · Free · Open source · Windows (Mac and Linux coming)
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-0e0d10?logo=windows)](https://github.com/maxznaein/bot-chat/releases/latest/download/BotChat-Setup.exe)
+[![Latest release](https://img.shields.io/github/v/release/maxznaein/bot-chat?label=release&color=f0328e)](https://github.com/maxznaein/bot-chat/releases/latest)
+[![Build](https://github.com/maxznaein/bot-chat/actions/workflows/build.yml/badge.svg)](https://github.com/maxznaein/bot-chat/actions/workflows/build.yml)
+[![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
+**[Website](https://maxznaein.github.io/bot-chat/)** · **[Download](https://github.com/maxznaein/bot-chat/releases/latest)** · Free · Open source · Windows, with early Mac and Linux builds
 
 **A free desktop app that gives you a team of AI Bots (AI agents).** Each Bot has its own job, remembers you, and can actually do things for you: check your email and calendar, look things up, plan your week, work in its own browser, and use the apps you connect.
 
@@ -8,12 +13,18 @@ Bot Chat is trying to be a free, open version of always-on agent apps like **Gro
 
 ![A Bot answering in Bot Chat](docs/images/chat.jpg)
 
+## Get started in 3 steps
+
+1. **Download** [BotChat-Setup.exe](https://github.com/maxznaein/bot-chat/releases/latest/download/BotChat-Setup.exe) and open it. If Windows says it doesn't recognise the app, click **More info**, then **Run anyway** (Bot Chat isn't code-signed yet).
+2. **Pick your AI.** Use a free Google AI Studio key, your own key, or free local AI with Ollama.
+3. **Say hi to Dottie,** your team manager Bot, and ask for anything: "plan my evening", "what's in my calendar tomorrow?", "find me cheap headphones".
+
 ## What it can do
 
 - **Bots that remember you.** They share one memory about you, and each Bot also has its own instructions and jobs. A team-manager Bot hands work to the right teammate.
 - **Their own computer.** Each Bot works in its own hidden browser, never on your real screen or mouse.
-- **Your accounts.** Google (Gmail, Calendar, Drive, Docs, Sheets, Contacts, Tasks), Outlook, Slack and Teams. Bots can read, search and draft, and nothing is sent without you.
-- **47 apps to connect (plug-in tools).** Notion, Linear, Atlassian, Figma, Canva, Dropbox, Zapier, PostHog and more, each with its own logo and its own sign-in page. You can also add any MCP tool server, on your computer or online.
+- **Your accounts.** Google (Gmail, Calendar, Drive, Docs, Sheets, Contacts, Tasks), Slack and Teams, with Outlook coming in the next update. Bots can read, search and draft, and nothing is sent without you.
+- **47 apps to connect (plug-in tools), coming in the next update.** Notion, Linear, Atlassian, Figma, Canva, Dropbox, Zapier, PostHog and more, each with its own logo and its own sign-in page. You'll also be able to add any MCP tool server, on your computer or online. (The code is already here in the repository.)
 - **It asks first.** Anything that changes something (saving, posting, booking) shows **Run it / Not now** and only happens when you press Run it.
 - **Meeting notes, voice calls, routines, reminders, pictures, pages and diagrams.**
 - **It updates itself.** Every update is signed, and checked before it's installed.
@@ -53,9 +64,37 @@ cargo build --release
 cargo test --release
 ```
 
-The app is `target/release/bot-chat.exe` on Windows. On a Mac, double-click `tools/mac/Build Bot Chat for Mac.command`. Windows is the main platform; voice calls and computer control are Windows-only for now.
+The app is `target/release/bot-chat.exe` on Windows. On a Mac, double-click `tools/mac/Build Bot Chat for Mac.command`, or download the early build from the [latest release](https://github.com/maxznaein/bot-chat/releases/latest). Windows is the main platform; voice calls and computer control are Windows-only for now.
 
 `setup/` is the small installer, and `extension/` is the Chrome add-on.
+
+## Questions
+
+**Is it really free?**
+Yes. Bot Chat itself costs nothing. If you use a paid AI with your own key, you pay that company directly. The Google AI Studio and local AI options are free.
+
+**Is my data private?**
+Your chats, memory and keys stay on your computer. Messages go only to the AI you picked, or nowhere at all with local AI.
+
+**Why does Windows warn me when I open it?**
+Bot Chat isn't code-signed yet (that costs money every year), so Windows doesn't recognise it. Click **More info**, then **Run anyway**.
+
+**Does it work on Mac and Linux?**
+There are early builds, made automatically on GitHub. Voice calls and computer control are Windows-only for now. If you try one, please say how it went in an issue.
+
+**Can a Bot spend my money?**
+No. Payment services are left out on purpose, and anything that changes something waits for you to press **Run it**.
+
+## What's next
+
+- Outlook, plug-in tools and the 47-app list (built, coming in the next update)
+- Mac and Linux builds tested on real computers
+- A safer sandboxed computer for the Bots, with a terminal
+- Using Bot Chat's Bots from inside Claude and ChatGPT
+
+## Help out
+
+Found a bug or have an idea? [Open an issue](https://github.com/maxznaein/bot-chat/issues). Pull requests are welcome too. Please run `cargo test --release` first.
 
 ## Not affiliated
 
