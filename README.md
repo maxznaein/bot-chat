@@ -24,7 +24,7 @@ Bot Chat is trying to be a free, open version of always-on agent apps like **Gro
 - **Bots that remember you.** They share one memory about you, and each Bot also has its own instructions and jobs. A team-manager Bot hands work to the right teammate.
 - **Their own computer.** Each Bot works in its own hidden browser, never on your real screen or mouse.
 - **Your accounts.** Google (Gmail, Calendar, Drive, Docs, Sheets, Contacts, Tasks), Slack and Teams, with Outlook coming in the next update. Bots can read, search and draft, and nothing is sent without you.
-- **47 apps to connect (plug-in tools), coming in the next update.** Notion, Linear, Atlassian, Figma, Canva, Dropbox, Zapier, PostHog and more, each with its own logo and its own sign-in page. You'll also be able to add any MCP tool server, on your computer or online. (The code is already here in the repository.)
+- **59 apps to connect (plug-in tools), coming in the next update.** Notion, Linear, Atlassian, Figma, Canva, Dropbox, Zapier, PostHog and more, each with its own logo and its own sign-in page. You'll also be able to add any MCP tool server, on your computer or online. (The code is already here in the repository.)
 - **It asks first.** Anything that changes something (saving, posting, booking) shows **Run it / Not now** and only happens when you press Run it.
 - **Meeting notes, voice calls, routines, reminders, pictures, pages and diagrams.**
 - **It updates itself.** Every update is signed, and checked before it's installed.
@@ -87,7 +87,7 @@ No. Payment services are left out on purpose, and anything that changes somethin
 
 ## What's next
 
-- Outlook, plug-in tools and the 47-app list (built, coming in the next update)
+- Outlook, plug-in tools and the 59-app list (built, coming in the next update)
 - Mac and Linux builds tested on real computers
 - A safer sandboxed computer for the Bots, with a terminal
 - Using Bot Chat's Bots from inside Claude and ChatGPT

@@ -86,6 +86,18 @@ fn logo_site(name: &str) -> Option<&'static str> {
         "Cloudflare" => "cloudflare.com",
         "Jam" => "jam.dev",
         "Parallel" => "parallel.ai",
+        "Basecamp" => "basecamp.com",
+        "Readwise" => "readwise.io",
+        "Guru" => "getguru.com",
+        "Mem" => "mem.ai",
+        "Heptabase" => "heptabase.com",
+        "Lark" => "larksuite.com",
+        "Fathom" => "fathom.video",
+        "Read AI" => "read.ai",
+        "Otter.ai" => "otter.ai",
+        "Circleback" => "circleback.ai",
+        "Slides.com" => "slides.com",
+        "Make" => "make.com",
         _ => return None,
     })
 }
