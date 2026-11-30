@@ -1,6 +1,6 @@
 # Bot Chat: a free AI agent app for your desktop
 
-**[Website and download](https://claude.ai/artifact/RyhdV5DM5oJxxZm4z8nBUW)** · Free · Open source · Windows (Mac and Linux coming)
+**[Website and download](https://maxznaein.github.io/bot-chat/)** · Free · Open source · Windows (Mac and Linux coming)
 
 **A free desktop app that gives you a team of AI Bots (AI agents).** Each Bot has its own job, remembers you, and can actually do things for you: check your email and calendar, look things up, plan your week, work in its own browser, and use the apps you connect.
 
