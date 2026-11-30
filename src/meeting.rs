@@ -396,6 +396,7 @@ mod tests {
     /// Plays a Windows sound and records the speakers at the same time (run with --ignored).
     #[test]
     #[ignore]
+    #[cfg(windows)]
     fn what_the_pc_plays_is_recorded() {
         let player = std::thread::spawn(|| {
             std::thread::sleep(std::time::Duration::from_millis(500));
