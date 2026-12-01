@@ -1256,4 +1256,24 @@
   if (location.hash === '#app') open();
 })();
 </script>
+<!--smooth--><style>
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+a,button,.btn,[role=button],summary{transition:background-color .2s ease,color .2s ease,border-color .2s ease,box-shadow .25s ease,transform .2s ease,opacity .2s ease}
+.btn:hover,button:hover{transform:translateY(-1px)}
+.btn:active,button:active{transform:scale(.97)}
+img,svg{image-rendering:auto}
+.sm-hide{opacity:0;transform:translateY(18px)}
+.sm-in{opacity:1;transform:none;transition:opacity .7s cubic-bezier(.2,.7,.2,1),transform .7s cubic-bezier(.2,.7,.2,1)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.sm-hide{opacity:1;transform:none}*{transition-duration:.01ms!important}}
+</style><script>
+(function(){try{
+if(!('IntersectionObserver' in window)||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+var els=[].slice.call(document.querySelectorAll('main section, section'));
+var seen=new Set();els=els.filter(function(e){if(seen.has(e))return false;seen.add(e);return true;});
+var io=new IntersectionObserver(function(es){es.forEach(function(x){if(x.isIntersecting){x.target.classList.add('sm-in');x.target.classList.remove('sm-hide');io.unobserve(x.target);}});},{rootMargin:'0px 0px -8% 0px',threshold:.05});
+els.forEach(function(e){var r=e.getBoundingClientRect();if(r.top<innerHeight*.9)return;e.classList.add('sm-hide');io.observe(e);});
+// If anything never shows (odd layout), show it after a moment so nothing stays hidden.
+setTimeout(function(){document.querySelectorAll('.sm-hide').forEach(function(e){e.classList.add('sm-in');e.classList.remove('sm-hide');});},6000);
+}catch(e){}})();
+</script>
 </body></html>
