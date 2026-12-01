@@ -11,9 +11,9 @@
 
 Bot Chat is trying to be a free, open version of always-on agent apps like **Grok Bot**: the same idea of AI teammates with their own computer, connections and routines, but free to download, open source, and able to run on your own laptop.
 
-![A 30-second look at Bot Chat on a phone (sample chats)](docs/images/demo.gif)
+![The Bot Chat film: asking out loud, meeting notes and more](docs/images/demo.gif)
 
-*A 30-second look (sample chats). [Download the video](docs/bot-chat-demo.mp4).*
+*The first part of the one-minute Bot Chat film from the website. [Watch the full video with voice](docs/bot-chat-demo.mp4), or [see it on the website](https://maxznaein.github.io/bot-chat/).*
 
 ![A Bot answering in Bot Chat](docs/images/chat.jpg)
 
