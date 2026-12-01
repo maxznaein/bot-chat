@@ -5,11 +5,15 @@
 [![Build](https://github.com/maxznaein/bot-chat/actions/workflows/build.yml/badge.svg)](https://github.com/maxznaein/bot-chat/actions/workflows/build.yml)
 [![MIT licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-**[Website](https://maxznaein.github.io/bot-chat/)** · **[Download](https://github.com/maxznaein/bot-chat/releases/latest)** · Free · Open source · Windows, with early Mac and Linux builds
+**[Try it in your browser](https://maxznaein.github.io/bot-chat/#app)** · **[Website](https://maxznaein.github.io/bot-chat/)** · **[Download](https://github.com/maxznaein/bot-chat/releases/latest)** · Free · Open source · Windows, with early Mac and Linux builds
 
 **A free desktop app that gives you a team of AI Bots (AI agents).** Each Bot has its own job, remembers you, and can actually do things for you: check your email and calendar, look things up, plan your week, work in its own browser, and use the apps you connect.
 
 Bot Chat is trying to be a free, open version of always-on agent apps like **Grok Bot**: the same idea of AI teammates with their own computer, connections and routines, but free to download, open source, and able to run on your own laptop.
+
+![A 30-second look at Bot Chat on a phone (sample chats)](docs/images/demo.gif)
+
+*A 30-second look (sample chats). [Download the video](docs/bot-chat-demo.mp4).*
 
 ![A Bot answering in Bot Chat](docs/images/chat.jpg)
 
