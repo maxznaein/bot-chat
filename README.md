@@ -32,6 +32,14 @@ Bot Chat is trying to be a free, open version of always-on agent apps like **Gro
 
 ![Connect Apps, with each service's logo](docs/images/connect-apps.jpg)
 
+## On your phone
+
+Open your Bots from your phone's home screen. Your chats stay on your PC; the phone page is a window into it. Left to right: your Bots, Connect apps (with logos), a Bot's page, and adding Slack.
+
+![Bot Chat on a phone: Bots, Connect apps, a Bot's page and Add to Slack](docs/images/phone-overview.jpg)
+
+The pictures show sample chats, not real ones.
+
 ## Run AI on your own laptop (free and private)
 
 Bot Chat works with **local AI through [Ollama](https://ollama.com)**, so your chats never leave your computer and nothing costs money.
