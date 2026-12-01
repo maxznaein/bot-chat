@@ -3639,6 +3639,9 @@ impl BotApp {
             }
             brief.push_str(reply::COMPUTER_REALTIME);
             brief.push_str(reply::LOOK_UP_REALTIME);
+            if self.account.firefly_on {
+                brief.push_str(&crate::firefly::homework_brief());
+            }
             // Every chat's Bot can look things up on a real-time call (its sign-in details are kept for that).
             team.entry(c.id).or_insert_with(|| {
                 let mut a = self.solo_account(bot.id);
@@ -3680,6 +3683,7 @@ impl BotApp {
             }
             "auto_updates" => {
                 self.data.settings.auto_updates = on;
+                crate::update::AUTO.store(on, std::sync::atomic::Ordering::SeqCst);
                 self.save();
             }
             "voice_provider" => {

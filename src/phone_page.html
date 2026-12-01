@@ -454,7 +454,37 @@ button.birow:active{background:var(--line)}
 .retryBar button{background:#ef4444;color:#fff;border:0;border-radius:8px;padding:5px 10px;font-size:12px;font-weight:600;cursor:pointer}
 .mine .linkChip{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.55);color:#fff}.linkChip{display:inline-block;max-width:100%;padding:1px 10px;margin:1px 0;border-radius:999px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.35);color:#1d4ed8;font-weight:600;font-size:.92em;text-decoration:none;vertical-align:baseline;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fileChip{display:inline-block;max-width:100%;padding:1px 10px;margin:1px 0;border-radius:10px;background:rgba(0,0,0,.06);border:1px solid rgba(0,0,0,.1);font-weight:600;font-size:.92em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:baseline}
-</style></head><body>
+
+/* Chat and Computer like Grok Bot's phone app: name pill in the middle, icon-only message bar, Computer opened from the Bot's page */
+@keyframes scrIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#home:not(.hidden),#chat:not(.hidden){animation:scrIn .28s cubic-bezier(.2,.7,.2,1)}
+.birow,.carow,.chip,.round{transition:background-color .15s ease,transform .15s ease}
+.birow:active,.carow:active{background:rgba(127,127,127,.12)}
+@media (prefers-reduced-motion:reduce){#home,#chat{animation:none!important}}
+
+#splash{position:fixed;inset:0;z-index:400;background:var(--bg);display:grid;place-items:center;transition:opacity .4s ease}#splash.out{opacity:0;pointer-events:none}#splash svg{animation:splPop .5s cubic-bezier(.2,.8,.2,1)}@keyframes splPop{from{transform:scale(.7);opacity:0}to{transform:none;opacity:1}}
+@keyframes updBlink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.12)}}
+@keyframes updLook{0%,100%{transform:translateX(-2px)}50%{transform:translateX(3px)}}
+.updeyes{transform-origin:50px 46px;animation:updBlink 3.4s infinite,updLook 4.5s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.updeyes{animation:none}}
+#compPill{display:none!important}
+#chatSegBar{visibility:hidden;pointer-events:none}
+.ctop .chip{flex:none;margin:0 auto;padding:0 18px 0 8px;max-width:58%}
+.ctop .chip span{flex:none;max-width:40vw;overflow:hidden;text-overflow:ellipsis}
+.composer .cbtnLbl{width:40px!important;height:40px;padding:0!important;border-radius:50%!important;justify-content:center;gap:0}
+.composer .cbtnLbl span{display:none}
+.vcHead,.vcTake{display:none}
+@media (max-width:879px){
+ .vcDrawer{z-index:110}.vcBackdrop{z-index:109}
+ .vcEmergencyBack,.vcTopBar,.vcResizer{display:none!important}
+ .vcHead{display:flex;position:absolute;left:0;right:0;top:0;z-index:5;align-items:center;justify-content:space-between;padding:max(10px,env(safe-area-inset-top,10px)) 14px 10px}
+ .vcRound{width:48px;height:48px;border-radius:50%;border:0;background:rgba(40,40,44,.92);color:#fff;display:grid;place-items:center;font-size:22px;font-weight:500;cursor:pointer}
+ .vcName{display:flex;align-items:center;gap:8px;color:#fff;font-size:17px;font-weight:600}
+ .vcName img{width:34px;height:34px}
+ .vcTake{display:block;position:absolute;right:18px;bottom:max(22px,env(safe-area-inset-bottom,22px));z-index:5;border:0;border-radius:999px;background:rgba(40,40,44,.95);color:#fff;font-size:17px;font-weight:600;padding:16px 26px;cursor:pointer}
+ .vcContainer{padding:84px 0 96px}
+}
+</style></head><body><div id="splash" aria-hidden="true"><svg width="76" height="76" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="#f0328e"/><g class="updeyes"><rect x="34" y="34" width="9" height="24" rx="4.5" fill="#fff" transform="rotate(-12 38 46)"/><rect x="57" y="34" width="9" height="24" rx="4.5" fill="#fff" transform="rotate(-12 61 46)"/></g></svg></div><script>(function(){var t0=Date.now(),d=document.getElementById("splash");function go(){var w=Math.max(0,1000-(Date.now()-t0));setTimeout(function(){d.classList.add("out");setTimeout(function(){d.remove()},400)},w)}if(document.readyState==="complete")go();else addEventListener("load",go);setTimeout(function(){if(d.isConnected){d.classList.add("out");setTimeout(function(){d.remove()},400)}},5000);})();</script>
 <div id="home" class="screen">
   <div class="htop">
     <div class="me press" role="button" aria-label="Settings" style="cursor:pointer"><span id="meI">M</span><i id="meDot" class="hidden"></i></div>
@@ -578,7 +608,7 @@ button.birow:active{background:var(--line)}
     </div>
     <div class="bicap">Configure bot</div>
     <div class="bicard">
-      <button id="bislack" type="button" class="birow soon"><span class="bico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.5 3.5v17M14.5 3.5v17M3.5 9.5h17M3.5 14.5h17"/></svg></span><span class="bilabel">Add to Slack</span><span class="biright">Coming soon</span></button>
+      <button id="bislack" type="button" class="birow"><span class="bico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M9.5 3.5v17M14.5 3.5v17M3.5 9.5h17M3.5 14.5h17"/></svg></span><span class="bilabel">Add to Slack</span><span id="bislackst" class="biright"></span><svg class="bichev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
       <button id="birout" type="button" class="birow"><span class="bico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></span><span class="bilabel">Routines</span><span id="biroutn" class="biright">0 on</span><svg class="bichev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
       <button id="biallow" type="button" class="birow"><span class="bico"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 5-3.5 8.5-7 9.5-3.5-1-7-4.5-7-9.5V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg></span><span class="bilabel">Allow-List &amp; Approvals</span><svg class="bichev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button>
     </div>
@@ -586,6 +616,7 @@ button.birow:active{background:var(--line)}
       <div class="birow"><span class="bilabel">Notifications</span><button id="binotif" type="button" class="tog" role="switch" aria-label="Notifications"></button></div>
     </div>
     <div class="bicap2">Get notified when this Bot finishes or is waiting for you</div>
+    <div class="bicard"><button id="bidel" type="button" class="birow" style="color:#e0342f;justify-content:center;font-weight:600">Delete Bot</button></div>
   </div>
 </div>
 
@@ -609,6 +640,8 @@ button.birow:active{background:var(--line)}
   <button id="vcEmergencyBack" class="vcEmergencyBack" title="Back" aria-label="Back">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
   </button>
+  <div class="vcHead"><button id="vcBack2" type="button" class="vcRound" aria-label="Back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button><div class="vcName"><img id="vcFace" alt=""><span id="vcNm"></span></div><button id="vcHelp" type="button" class="vcRound" aria-label="Help">?</button></div>
+  <button id="vcTake" type="button" class="vcTake">Take control</button>
   <div class="vcResizer" id="vcResizer" title="Drag to resize split-screen"></div>
   <div class="vcTopBar">
     <div class="vcGrab" id="vcGrab"></div>
@@ -2578,6 +2611,11 @@ $('bilib').onclick=()=>{const c=botChat(biBot);if(!c)return;const files=c.files|
   r.append(ic,el('div','fn',f.name),el('div','fm',[size(f.bytes),when(f.at||'')].filter(Boolean).join(' · ')));card.append(r);}
  biPage('Library',[card,el('div','bicap2','Files stay on your PC. Open them in Bot Chat there.')]);};
 $('bicomp').onclick=()=>openVirtualComputer();
+{let mine=false;
+ $('vcBack2').onclick=()=>closeVirtualComputer();
+ $('vcHelp').onclick=()=>toast('This is your Bot’s own computer. Tap Take control to use it yourself, then hand it back.',6000);
+ $('vcTake').onclick=async()=>{const b=$('vcTake');try{await fetch(mine?'/api/hand_back':'/api/take_control',{method:'POST'});mine=!mine;b.textContent=mine?'Hand back':'Take control';}catch(_){toast('Couldn’t reach your PC');}};
+ const o=openVirtualComputer;openVirtualComputer=function(bot){try{$('vcFace').src=$('chipImg').src;$('vcNm').textContent=$('chipName').textContent;}catch(_){}return o.apply(this,arguments);};}
 $('birout').onclick=routinePage;
 if($('biallow'))$('biallow').onclick=()=>{const c=botChat(biBot);if(c)openAllowListSheet(c.name);};
 // ---------- Routines on the phone: see them, switch them, add and delete them ----------
@@ -2619,7 +2657,22 @@ function newRoutine(c){const st={repeat:'weekdays',day:(new Date().getDay()+6)%7
    const pg=[...document.querySelectorAll('.binfo.sub')].pop();if(pg){pg.classList.remove('open');setTimeout(()=>pg.remove(),340);}toast('Routine saved');setTimeout(rtSync,700);setTimeout(rtSync,2000);}
   catch(e){save.disabled=false;toast(e.message);}};
  biPage('New routine',[ta,ideas,el('div','bicap','When'),rcard,extra,tcard,save]);setTimeout(()=>ta.focus(),400);}
-$('bislack').onclick=()=>toast('Add to Slack is coming soon. Bot Chat doesn’t connect to Slack yet.');
+let slackOn=false;
+async function slackStatus(){try{const r=await api('/api/slack');slackOn=!!r.on;$('bislackst').textContent=slackOn?'Connected':'';}catch(_){}}
+$('bislack').onclick=()=>{slackStatus();const bg=el('div','');bg.style.cssText='position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.45);display:flex;align-items:flex-end';
+ const box=el('div','');box.style.cssText='width:100%;max-height:88vh;overflow:auto;background:var(--bg);color:var(--text);border-radius:22px 22px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom,0px));font-size:15px';
+ const close=()=>bg.remove();bg.onclick=e=>{if(e.target===bg)close();};
+ const h=el('div','','Add to Slack');h.style.cssText='font-size:20px;font-weight:700;margin-bottom:8px';
+ const how=el('div','','Make your own free Slack app, then paste its tokens here. They go to your PC and stay there.\n1. api.slack.com/apps > Create New App > From scratch.\n2. OAuth & Permissions > Bot Token Scopes: channels:read, channels:history, groups:read, groups:history, chat:write, users:read.\n3. Install to Workspace and copy the Bot User OAuth Token (xoxb-…).\n4. In Slack, invite the app to a channel: /invite @app-name.');how.style.cssText='white-space:pre-wrap;color:var(--t2);font-size:13.5px;line-height:1.45;margin-bottom:12px';
+ const mk=ph=>{const i=document.createElement('input');i.type='password';i.placeholder=ph;i.autocomplete='off';i.autocapitalize='off';i.spellcheck=false;i.style.cssText='width:100%;box-sizing:border-box;padding:13px 14px;margin-bottom:10px;border-radius:14px;border:1px solid var(--frost-line);background:var(--card);color:inherit;font-size:16px';return i;};
+ const bot=mk('Bot token (xoxb-…)'),app=mk('App token (xapp-…, optional: lets Bots answer @mentions)');
+ const msg=el('div','','');msg.style.cssText='min-height:20px;margin:2px 0 10px;font-size:14px';
+ const go=el('button','press',slackOn?'Reconnect':'Connect Slack');go.type='button';go.style.cssText='width:100%;padding:14px;border-radius:999px;border:0;background:var(--text);color:var(--bg);font-size:16px;font-weight:600';
+ go.onclick=async()=>{msg.textContent='Checking with Slack…';go.disabled=true;try{const r=await api('/api/slack/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bot:bot.value,app:app.value})});bot.value=app.value='';msg.textContent=r.message||'Connected.';slackOn=true;$('bislackst').textContent='Connected';go.textContent='Reconnect';}catch(e){msg.textContent=e.message||'Couldn’t connect';}go.disabled=false;};
+ const off=el('button','press','Disconnect Slack');off.type='button';off.style.cssText='width:100%;padding:12px;margin-top:8px;border:0;background:none;color:#d33;font-size:15px';
+ off.onclick=async()=>{try{await api('/api/slack/disconnect',{method:'POST'});slackOn=false;$('bislackst').textContent='';msg.textContent='Slack disconnected.';go.textContent='Connect Slack';}catch(e){msg.textContent=e.message||'Couldn’t disconnect';}};
+ box.append(h,how,bot,app,msg,go,off);bg.append(box);document.body.append(bg);};
+slackStatus();
 $('binotif').onclick=async()=>{const c=botChat(biBot);if(!c)return;const on=!(c.notifications!==false);
  c.notifications=on;biFill();
  // Turning one on also signs this phone up for messages (the iPhone asks once).
@@ -2633,6 +2686,7 @@ $('bishare').onclick=async()=>{const c=botChat(biBot);if(!c)return;
  const text=c.name+(c.about?' — '+c.about:'')+'\nA Bot in Bot Chat. '+(c.chats||1)+' chat'+((c.chats||1)===1?'':'s')+', '+(c.routines_on||0)+' routine'+((c.routines_on||0)===1?'':'s')+' on.';
  try{if(navigator.share){await navigator.share({title:c.name,text});return;}}catch(e){if(e&&e.name==='AbortError')return;}
  try{await navigator.clipboard.writeText(text);toast('Copied');}catch(_){toast(text,5000);}};
+$('bidel').onclick=()=>{const c=botChat(biBot);if(c)confirmDelete(c);};
 $('bimore').onclick=()=>{const c=botChat(biBot);if(!c)return;const bg=el('div','pickbg');const p=el('div','pick');const close=()=>{bg.remove();p.remove();};bg.onclick=close;
  p.append(el('div','ptitle',c.name));
  const b1=el('button','','Rename');b1.onclick=()=>{close();openEditBot(true);};
@@ -2703,7 +2757,28 @@ function renderConnect(){$('capill').textContent=connectedCount()+' connected';
 function openConnect(){const sh=$('casheet');caFilter='';$('caq').value='';caCat='All';renderConnect();loadApps();sh.classList.remove('hidden');requestAnimationFrame(()=>requestAnimationFrame(()=>sh.classList.add('open')));}
 function closeConnect(){$('casheet').classList.remove('open');clearTimeout(caTimer);setTimeout(()=>$('casheet').classList.add('hidden'),380);}
 $('caclose').onclick=closeConnect;$('caq').oninput=e=>{caFilter=e.target.value.trim();renderConnect();};
-function start(){loadApps();api('/api/me').then(m=>{if(m.initial)$('meI').textContent=m.initial;if(m.secure){secureUrl=m.secure;upgradeToHttps();}}).catch(()=>{});
+
+// A newer phone page is ready on the PC: offer to update (Later keeps this one for now).
+let pageSeen='';
+function showUpdatePage(){if($('updpage'))return;
+ const d=el('div','');d.id='updpage';d.style.cssText='position:fixed;inset:0;z-index:300;background:var(--bg);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:calc(90px + env(safe-area-inset-top,0px)) 24px calc(34px + env(safe-area-inset-bottom,0px));text-align:center;animation:scrIn .3s ease';
+ const top=el('div','');const h=el('div','','Bot Chat has a new version');h.style.cssText='font-size:30px;font-weight:600;line-height:1.2';
+ const p=el('div','','Update to get the newest features and fixes, or keep using this one for now.');p.style.cssText='margin-top:14px;color:var(--t2);font-size:17px;line-height:1.45';top.append(h,p);
+ const NS='http://www.w3.org/2000/svg';const mk=(t,at,par)=>{const n=document.createElementNS(NS,t);for(const k in at)n.setAttribute(k,at[k]);if(par)par.append(n);return n;};const face=document.createElement('div');const sv=mk('svg',{width:180,height:180,viewBox:'0 0 100 100'},face);mk('circle',{cx:50,cy:50,r:46,fill:'#f0328e'},sv);const g=mk('g',{'class':'updeyes'},sv);mk('rect',{x:34,y:34,width:9,height:24,rx:4.5,fill:'#fff',transform:'rotate(-12 38 46)'},g);mk('rect',{x:57,y:34,width:9,height:24,rx:4.5,fill:'#fff',transform:'rotate(-12 61 46)'},g);
+ const row=el('div','');row.style.cssText='display:flex;gap:12px;width:100%;max-width:420px';
+ const later=el('button','press','Later');later.type='button';later.style.cssText='flex:0 0 32%;padding:17px 0;border-radius:999px;border:1px solid var(--frost-line);background:transparent;color:inherit;font-size:18px;font-weight:500';
+ const go=el('button','press','Update');go.type='button';go.style.cssText='flex:1;padding:17px 0;border-radius:999px;border:0;background:var(--text);color:var(--bg);font-size:18px;font-weight:600';
+ later.onclick=()=>d.remove();
+ go.onclick=async()=>{go.textContent='Updating…';go.disabled=true;
+  try{localStorage.setItem('botchat-page-id',pageSeen);}catch(_){}
+  try{if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister();}if(window.caches){const ks=await caches.keys();for(const k of ks)await caches.delete(k);}}catch(_){}
+  location.reload();};
+ row.append(later,go);d.append(top,face,row);document.body.append(d);}
+function checkPage(id){if(!id)return;pageSeen=id;let was='';try{was=localStorage.getItem('botchat-page-id')||'';}catch(_){}
+ if(!was){try{localStorage.setItem('botchat-page-id',id);}catch(_){}return;}
+ if(was!==id)showUpdatePage();}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)api('/api/me').then(m=>checkPage(m.page)).catch(()=>{});});
+function start(){loadApps();api('/api/me').then(m=>{checkPage(m.page);if(m.initial)$('meI').textContent=m.initial;if(m.secure){secureUrl=m.secure;upgradeToHttps();}}).catch(()=>{});
  try{if(!sessionStorage.getItem('botchat-viewed')){sessionStorage.setItem('botchat-viewed','1');clog('page opened');}}catch(_){}
  loadChats().then(()=>{const c=q.get('c');if(c&&!open){const x=chats.find(y=>String(y.id)===c);if(x)openChat(x);}});pollTimer=setTimeout(poll,3000);}
 // Polling: quick while a reply is coming, slower when nothing is happening,

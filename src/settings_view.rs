@@ -1716,47 +1716,43 @@ fn chart(ui: &mut Ui, app: &BotApp) {
 }
 
 fn updates(app: &mut BotApp, ui: &mut Ui) {
-    let now = ui.input(|i| i.time);
-    let version = env!("CARGO_PKG_VERSION");
-    if let Some(w) = app.settings.as_mut() {
-        if let Some(since) = w.checking_since {
-            if now - since > UPDATE_CHECK_SECONDS {
-                w.checking_since = None;
-                w.update_note = Some(format!("Bot Chat {version} is the latest version."));
-            } else {
-                ui.ctx().request_repaint();
-            }
-        }
+    use std::sync::atomic::Ordering;
+    let version = if crate::update::BUILD > 0 { format!("{} (update {})", env!("CARGO_PKG_VERSION"), crate::update::BUILD) } else { env!("CARGO_PKG_VERSION").to_string() };
+    let checking = crate::update::BUSY.load(Ordering::SeqCst);
+    if checking {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
     let snapshot: &BotApp = app;
     let mut s = snapshot.data.settings.clone();
     let mut changed = false;
     let mut check = false;
-    let checking = snapshot.settings.as_ref().is_some_and(|w| w.checking_since.is_some());
-    let note = snapshot.settings.as_ref().and_then(|w| w.update_note.clone()).unwrap_or_default();
+    let note = crate::update::last_note();
     group_label(ui, "Bot Chat Updates");
     card(ui, |ui| {
         row(snapshot, ui, "Automatic Updates", "Automatically update your client while you're away", |ui| {
             changed |= widgets::toggle(ui, &mut s.auto_updates).changed();
         });
-        // No update is ever waiting for this copy, so Check for Updates shows.
-        row(snapshot, ui, "Version", &if note.is_empty() { format!("Version {version}") } else { note.clone() }, |ui| {
+        let ready = crate::update::READY.load(Ordering::SeqCst);
+        let line = if checking { format!("Version {version}. Looking for a new one\u{2026} {}%", crate::update::PERCENT.load(Ordering::SeqCst)) } else if !note.is_empty() { format!("Version {version}. {note}") } else if ready > 0 { format!("Version {version}. Update {ready} is ready. Restart to use it.") } else { format!("Version {version}") };
+        row(snapshot, ui, "Version", &line, |ui| {
             if checking {
                 ui.add(egui::Spinner::new());
+            } else if ready > 0 {
+                if pill_button(ui, "Restart") {
+                    crate::update::restart(ui.ctx());
+                }
             } else {
                 check = pill_button(ui, "Check for Updates");
             }
         });
     });
     if changed {
+        crate::update::AUTO.store(s.auto_updates, Ordering::SeqCst);
         app.data.settings = s;
         app.save();
     }
     if check {
-        if let Some(w) = app.settings.as_mut() {
-            w.checking_since = Some(now);
-            w.update_note = None;
-        }
+        crate::update::check_now();
     }
 }
 

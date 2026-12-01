@@ -2168,13 +2168,29 @@ fn error_from(status: u16, text: &str) -> String {
     line
 }
 
+/// Claude now and then ends a turn with no text at all. Nothing was said, so asking once more is safe.
 fn stream_chat(account: &Account, body: &str, tx: &Tx<Event>, ctx: &egui::Context) -> Result<String, String> {
+    match stream_chat_once(account, body, tx, ctx) {
+        // Second try with thinking off: an answer that was all thinking and no words is the usual cause.
+        Err(e) if e.starts_with(EMPTY_ANSWER) => {
+            let mut v: Value = serde_json::from_str(body).unwrap_or_default();
+            v["thinking"] = json!({ "type": "disabled" });
+            stream_chat_once(account, &v.to_string(), tx, ctx)
+        }
+        other => other,
+    }
+}
+
+const EMPTY_ANSWER: &str = "Claude sent an empty answer.";
+
+fn stream_chat_once(account: &Account, body: &str, tx: &Tx<Event>, ctx: &egui::Context) -> Result<String, String> {
     let mut child = curl(account, body, true, API_VERSION)?;
     let stdout = child.stdout.take().ok_or("no answer")?;
     let mut full = String::new();
     let mut other = String::new();
     let mut status = 0u16;
     let mut stream_error: Option<String> = None;
+    let mut stop_reason = String::new();
     for line in BufReader::new(stdout).lines() {
         let line = line.map_err(|e| e.to_string())?;
         if let Some(code) = line.strip_prefix(STATUS_MARK) {
@@ -2189,6 +2205,7 @@ fn stream_chat(account: &Account, body: &str, tx: &Tx<Event>, ctx: &egui::Contex
                             ctx.request_repaint();
                         }
                     }
+                    Some("message_delta") => stop_reason = v["delta"]["stop_reason"].as_str().unwrap_or("").to_string(),
                     Some("error") => stream_error = v["error"]["message"].as_str().map(str::to_string),
                     _ => {}
                 }
@@ -2209,7 +2226,8 @@ fn stream_chat(account: &Account, body: &str, tx: &Tx<Event>, ctx: &egui::Contex
         return Err(if full.is_empty() { format!("Claude stopped: {e}") } else { CANT_REACH.into() });
     }
     if full.trim().is_empty() {
-        return Err("Claude sent an empty answer.".into());
+        crate::app::reply_log(&format!("  empty answer from Claude (it stopped for: {})", if stop_reason.is_empty() { "no reason given" } else { &stop_reason }));
+        return Err(EMPTY_ANSWER.into());
     }
     Ok(full.trim().to_string())
 }

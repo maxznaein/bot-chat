@@ -1400,9 +1400,53 @@ pub fn character_sheet(app: &BotApp, ui: &mut Ui, full: Rect) {
 
 /// "A new version of Bot Chat is ready": a centred page with the progress bar full and a Restart button
 /// (Later puts it away until next time). Pressing Restart shows "Restarting..." for a moment, then restarts.
+/// "Updating Bot Chat": shown while Check for Updates is downloading a new build.
+fn updating_page(ui: &mut Ui) {
+    use std::sync::atomic::Ordering;
+    let pal = p();
+    let ctx = ui.ctx().clone();
+    let screen = ctx.content_rect();
+    let pink = Color32::from_rgb(0xf0, 0x32, 0x8e);
+    let now = ctx.input(|i| i.time) as f32;
+    let pct = crate::update::PERCENT.load(Ordering::SeqCst).min(100) as f32;
+    egui::Area::new(Id::new("updating-screen")).order(Order::Foreground).fixed_pos(screen.min).show(&ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+        ui.painter().rect_filled(rect, 0.0, pal.pane);
+        // A turning ring around the face while it works.
+        let c = pos2(rect.center().x, rect.center().y - 120.0);
+        ui.painter().circle_filled(c, 20.0, pink);
+        ui.painter().circle_stroke(c, 30.0, Stroke::new(2.0, pal.hover));
+        let a0 = now * 4.0;
+        let pts: Vec<egui::Pos2> = (0..=16).map(|i| { let a = a0 + i as f32 * 0.07; c + vec2(a.cos(), a.sin()) * 30.0 }).collect();
+        ui.painter().add(egui::Shape::line(pts, Stroke::new(2.5, pal.text)));
+        let body = Rect::from_center_size(pos2(rect.center().x, rect.center().y + 10.0), vec2(360.0, 200.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new("Updating Bot Chat").font(bold_font(20.0)).color(pal.text));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new("Your Bots keep running the whole time").font(small_font()).color(pal.text3));
+                ui.add_space(16.0);
+                let (bar, _) = ui.allocate_exact_size(vec2(300.0, 6.0), Sense::hover());
+                ui.painter().rect_filled(bar, CornerRadius::same(3), pal.hover);
+                let mut done = bar;
+                done.set_width(bar.width() * pct / 100.0);
+                ui.painter().rect_filled(done, CornerRadius::same(3), pink);
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(if pct >= 93.0 { "Installing\u{2026}".to_string() } else { format!("{}%", pct as u32) }).font(small_font()).color(pal.text3));
+            });
+        });
+    });
+    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+}
+
 fn update_bar(ui: &mut Ui) {
     use std::sync::atomic::Ordering;
     let ready = crate::update::READY.load(Ordering::SeqCst);
+    let downloading = crate::update::SHOW.load(Ordering::SeqCst) && crate::update::BUSY.load(Ordering::SeqCst) && ready == 0;
+    if downloading {
+        updating_page(ui);
+        return;
+    }
     if ready == 0 || crate::update::DISMISSED.load(Ordering::SeqCst) {
         return;
     }
@@ -1426,9 +1470,14 @@ fn update_bar(ui: &mut Ui) {
         // Bot Chat's own face: a pink round shape with two eyes.
         let face = pos2(rect.center().x, rect.center().y - 142.0);
         ui.painter().circle_filled(face, 28.0, pink);
+        // The eyes look side to side and blink now and then.
+        let t = now as f32;
+        let blink = if (t % 3.2) < 0.15 { 0.15 } else { 1.0 };
+        let look = (t * 0.9).sin() * 3.0;
         for dx in [4.0, 15.0] {
-            ui.painter().rect_filled(Rect::from_center_size(face + vec2(dx, -2.0), vec2(5.0, 13.0)), CornerRadius::same(3), Color32::WHITE);
+            ui.painter().rect_filled(Rect::from_center_size(face + vec2(dx + look, -2.0), vec2(5.0, 13.0 * blink)), CornerRadius::same(3), Color32::WHITE);
         }
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
         let body = Rect::from_center_size(pos2(rect.center().x, rect.center().y + 10.0), vec2(360.0, 200.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
             ui.vertical_centered(|ui| {

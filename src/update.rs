@@ -4,7 +4,7 @@
 //! signed on Max's laptop are ever used), and swaps it in. The new version starts next time Bot Chat opens.
 //! Builds made without BOTCHAT_BUILD (the ones on Max's own laptop) never update themselves.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 /// This build's number (0 = a home build that doesn't update itself).
@@ -32,6 +32,47 @@ pub fn restart(ctx: &egui::Context) {
 
 /// The build waiting to start next time (0 = none).
 pub static READY: AtomicU64 = AtomicU64::new(0);
+
+/// Settings > Updates > Automatic Updates. When off, nothing downloads unless Check for Updates is pressed.
+pub static AUTO: AtomicBool = AtomicBool::new(true);
+/// A check or download is running right now, and how far along it is (0 to 100, roughly).
+pub static BUSY: AtomicBool = AtomicBool::new(false);
+pub static PERCENT: AtomicU64 = AtomicU64::new(0);
+/// The person pressed Check for Updates, so the "Updating" page shows while it downloads.
+pub static SHOW: AtomicBool = AtomicBool::new(false);
+/// What the last check found, in words ("" = nothing yet).
+pub static NOTE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn note(s: &str) {
+    if let Ok(mut n) = NOTE.lock() {
+        *n = s.to_string();
+    }
+}
+pub fn last_note() -> String {
+    NOTE.lock().map(|n| n.clone()).unwrap_or_default()
+}
+
+/// Check for Updates: looks now (even with Automatic Updates off) and installs a newer build if there is one.
+pub fn check_now() {
+    if BUILD == 0 {
+        note("This copy was built on the laptop, so it doesn't update itself.");
+        return;
+    }
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    SHOW.store(true, Ordering::SeqCst);
+    note("");
+    std::thread::spawn(|| {
+        match check_once() {
+            Ok(Some(b)) => note(&format!("Update {b} is ready. Restart to use it.")),
+            Ok(None) => note("Bot Chat is up to date."),
+            Err(e) => note(&format!("Couldn't check: {e}")),
+        }
+        BUSY.store(false, Ordering::SeqCst);
+        SHOW.store(false, Ordering::SeqCst);
+    });
+}
 
 const fn parse(s: Option<&str>) -> u64 {
     let Some(s) = s else { return 0 };
@@ -66,7 +107,8 @@ pub fn signature_ok(build: u64, exe: &[u8], sig_hex: &str) -> bool {
     key.verify(&signed_message(build, exe), &sig).is_ok()
 }
 
-fn download(url: &str, to: &std::path::Path) -> Result<(), String> {
+/// `expect` is a guess at the file's size (bytes) so the bar can move; 0 = no bar.
+fn download(url: &str, to: &std::path::Path, expect: u64) -> Result<(), String> {
     let mut cmd = std::process::Command::new(crate::CURL);
     cmd.args(["-sSL", "--max-time", "300", "-o"]).arg(to).arg(url);
     cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -75,8 +117,18 @@ fn download(url: &str, to: &std::path::Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let ok = cmd.status().map_err(|e| e.to_string())?.success();
-    if ok { Ok(()) } else { Err("download failed".into()) }
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if expect > 0 {
+            let got = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0);
+            PERCENT.store(10 + (got * 80 / expect).min(80), Ordering::SeqCst);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    };
+    if status.success() { Ok(()) } else { Err("download failed".into()) }
 }
 
 fn check_once() -> Result<Option<u64>, String> {
@@ -84,7 +136,8 @@ fn check_once() -> Result<Option<u64>, String> {
     let dir = exe.parent().ok_or("no folder")?.to_path_buf();
     let tmp = std::env::temp_dir();
     let note = tmp.join(format!("botchat-update-{}.json", std::process::id()));
-    download(MANIFEST, &note)?;
+    PERCENT.store(5, Ordering::SeqCst);
+    download(MANIFEST, &note, 0)?;
     let text = String::from_utf8_lossy(&std::fs::read(&note).map_err(|e| e.to_string())?).to_string();
     // The Doc comes back as text (maybe with a byte-order mark and line breaks): the note is the {...} in it.
     let json = text.find('{').and_then(|a| text.rfind('}').map(|b| &text[a..=b])).ok_or("no update note")?;
@@ -97,7 +150,11 @@ fn check_once() -> Result<Option<u64>, String> {
     let sig = v["sig"].as_str().ok_or("unsigned")?.to_string();
     let gz = tmp.join(format!("botchat-update-{}.gz", std::process::id()));
     let url = package_url(v["file"].as_str().unwrap_or_default()).ok_or("the update note has no file")?;
-    download(&url, &gz)?;
+    // The package is about the size of this program once zipped (roughly 40%), good enough to move the bar.
+    let expect = std::fs::metadata(&exe).map(|m| m.len() * 2 / 5).unwrap_or(0);
+    PERCENT.store(10, Ordering::SeqCst);
+    download(&url, &gz, expect)?;
+    PERCENT.store(93, Ordering::SeqCst);
     let mut new = Vec::new();
     {
         use std::io::Read;
@@ -118,12 +175,14 @@ fn check_once() -> Result<Option<u64>, String> {
         let _ = std::fs::rename(&old, &exe);
         return Err(e.to_string());
     }
+    PERCENT.store(100, Ordering::SeqCst);
     READY.store(build, Ordering::SeqCst);
     Ok(Some(build))
 }
 
 /// Starts the checks (a minute after opening, then every 6 hours). Does nothing in home builds.
-pub fn start() {
+pub fn start(auto: bool) {
+    AUTO.store(auto, Ordering::SeqCst);
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
         let _ = std::fs::remove_file(dir.join("bot-chat.old.exe"));
     }
@@ -137,10 +196,13 @@ pub fn start() {
     std::thread::spawn(|| {
         std::thread::sleep(Duration::from_secs(60));
         loop {
-            match check_once() {
-                Ok(Some(b)) => eprintln!("Bot Chat update {b} is ready for next time."),
-                Ok(None) => {}
-                Err(e) => eprintln!("Update check: {e}"),
+            if AUTO.load(Ordering::SeqCst) && !BUSY.swap(true, Ordering::SeqCst) {
+                match check_once() {
+                    Ok(Some(b)) => eprintln!("Bot Chat update {b} is ready for next time."),
+                    Ok(None) => {}
+                    Err(e) => eprintln!("Update check: {e}"),
+                }
+                BUSY.store(false, Ordering::SeqCst);
             }
             std::thread::sleep(Duration::from_secs(6 * 3600));
         }

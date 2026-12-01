@@ -463,6 +463,15 @@ impl Live {
 /// so fixes never reach it (Max's phone ran three fixes behind all afternoon).
 pub const PAGE_VERSION: &str = "4";
 
+/// Changes whenever the phone page itself changes, so a phone that loaded an older page can offer to update.
+pub fn page_id() -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in PAGE.bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
 /// Shown in the chat of a phone that is on an older page.
 pub const OLD_PAGE_NOTE: &str = "Bot Chat has been updated. To get the new version: swipe up from the bottom of the screen, swipe this app away, then open it again.";
 
@@ -809,7 +818,7 @@ pub fn route_from(method: &str, url: &str, auth: Option<&str>, body: &str, share
         }
         ("GET", ["api", "me"]) => {
             let me = shared.snapshot.lock().map(|s| s.me.clone()).unwrap_or_default();
-            json_reply(200, json!({ "initial": me, "secure": secure_url() }).to_string())
+            json_reply(200, json!({ "initial": me, "secure": secure_url(), "page": page_id() }).to_string())
         }
         ("POST", ["api", "log"]) => {
             let v = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
@@ -822,6 +831,19 @@ pub fn route_from(method: &str, url: &str, auth: Option<&str>, body: &str, share
         }
         // The apps list for the phone's Connect apps, and Connect (the sign-in page opens on the PC).
         ("GET", ["api", "apps"]) => json_reply(200, crate::connect::apps_json()),
+        // Slack: the tokens typed on the phone are checked and kept on the PC (same as Settings).
+        ("GET", ["api", "slack"]) => json_reply(200, json!({"on": crate::chatapps::slack_on()}).to_string()),
+        ("POST", ["api", "slack", "connect"]) => {
+            let v = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+            match crate::chatapps::save_slack(v["bot"].as_str().unwrap_or(""), v["app"].as_str().unwrap_or("")) {
+                Ok(m) => json_reply(200, json!({"ok": true, "message": m}).to_string()),
+                Err(e) => json_reply(400, json!({"error": e}).to_string()),
+            }
+        }
+        ("POST", ["api", "slack", "disconnect"]) => {
+            crate::chatapps::disconnect_slack();
+            json_reply(200, json!({"ok": true}).to_string())
+        }
         ("POST", ["api", "apps", "connect"]) => {
             let v = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
             let name = v["name"].as_str().unwrap_or("");
@@ -1052,6 +1074,11 @@ pub fn route_from(method: &str, url: &str, auth: Option<&str>, body: &str, share
     }
 }
 
+/// A header that can't make a page crash: a value Rust won't accept (a stray character) gives a harmless one instead.
+fn hdr(name: &str, value: &str) -> tiny_http::Header {
+    header(name, value).unwrap_or_else(|| tiny_http::Header::from_bytes(&b"X-Skipped"[..], &b"1"[..]).expect("a fixed header"))
+}
+
 fn header(name: &str, value: &str) -> Option<tiny_http::Header> {
     tiny_http::Header::from_bytes(name.as_bytes(), value.as_bytes()).ok()
 }
@@ -1138,7 +1165,7 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
     if method == "GET" && matches!(path.as_str(), "/apple-touch-icon.png" | "/apple-touch-icon-precomposed.png" | "/favicon.ico") {
         let png = s.snapshot.lock().map(|x| x.icon.clone()).unwrap_or_default();
         let mut resp = tiny_http::Response::from_data(png.clone()).with_status_code(if png.is_empty() { 404 } else { 200 });
-        resp = resp.with_header(header("Content-Type", "image/png").unwrap()).with_header(header("Cache-Control", "max-age=300").unwrap());
+        resp = resp.with_header(hdr("Content-Type", "image/png")).with_header(hdr("Cache-Control", "max-age=300"));
         let _ = req.respond(resp);
         return;
     }
@@ -1153,11 +1180,11 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
             (false, true) => a.css.clone().into_bytes(),
             (false, false) => a.js.clone().into_bytes(),
         };
-        let mut resp = tiny_http::Response::from_data(data).with_header(header("Content-Type", kind).unwrap()).with_header(header("Cache-Control", "public, max-age=31536000, immutable").unwrap());
+        let mut resp = tiny_http::Response::from_data(data).with_header(hdr("Content-Type", kind)).with_header(hdr("Cache-Control", "public, max-age=31536000, immutable"));
         if gz_ok {
-            resp = resp.with_header(header("Content-Encoding", "gzip").unwrap());
+            resp = resp.with_header(hdr("Content-Encoding", "gzip"));
         }
-        let _ = req.respond(resp.with_header(header("Vary", "Accept-Encoding").unwrap()));
+        let _ = req.respond(resp.with_header(hdr("Vary", "Accept-Encoding")));
         return;
     }
     let remote = req.remote_addr().map(|a| a.ip());
@@ -1188,9 +1215,9 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
         let n = if len == 0 { 0 } else { last - first + 1 };
         let _ = std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(first));
         let name = p.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
-        let mut headers = vec![header("Content-Type", media_type(&name)).unwrap(), header("Accept-Ranges", "bytes").unwrap(), header("Cache-Control", "private, max-age=3600").unwrap()];
+        let mut headers = vec![hdr("Content-Type", media_type(&name)), hdr("Accept-Ranges", "bytes"), hdr("Cache-Control", "private, max-age=3600")];
         if part {
-            headers.push(header("Content-Range", &format!("bytes {first}-{last}/{len}")).unwrap());
+            headers.push(hdr("Content-Range", &format!("bytes {first}-{last}/{len}")));
         }
         let resp = tiny_http::Response::new(tiny_http::StatusCode(if part { 206 } else { 200 }), headers, std::io::Read::take(file, n), Some(n as usize), None);
         let _ = req.respond(resp);
@@ -1221,8 +1248,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
                 Err(e) => (500, json!({"error": format!("The PC couldn't save it: {e}")})),
             }
         };
-        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // A job the manager hands a teammate on a real-time call: done here (the
@@ -1245,8 +1272,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
                 }
             }
         };
-        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // Something to find out or set up, asked for on a real-time call: the Bot's own abilities
@@ -1273,8 +1300,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
                 }
             }
         };
-        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_string(answer.to_string()).with_status_code(code).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // A real-time call: a short-lived key so the phone can talk straight to
@@ -1289,8 +1316,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
             if let Ok(mut inbox) = s.inbox.lock() {
                 inbox.push(Inbound::Log("call-rt: refused for an older page (standard call instead)".into()));
             }
-            let resp = tiny_http::Response::from_data(json!({ "error": OLD_PAGE_NOTE }).to_string().into_bytes()).with_status_code(409).with_header(header("Content-Type", "application/json").unwrap());
-            let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+            let resp = tiny_http::Response::from_data(json!({ "error": OLD_PAGE_NOTE }).to_string().into_bytes()).with_status_code(409).with_header(hdr("Content-Type", "application/json"));
+            let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
             ctx.request_repaint();
             return;
         }
@@ -1311,8 +1338,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
         if let Ok(mut inbox) = s.inbox.lock() {
             inbox.push(Inbound::Log(format!("call-rt: session asked for, answered {status} in {} ms", started.elapsed().as_millis())));
         }
-        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         ctx.request_repaint();
         return;
     }
@@ -1331,8 +1358,8 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
                 (200, json!({ "instructions": format!("{instructions}\n\n{}", crate::reply::CALL_MANNERS), "voice": v }).to_string())
             }
         };
-        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // A reply read aloud by this PC (Windows voices), as WAV for the phone.
@@ -1343,10 +1370,10 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
         }
         let asked = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["voice"].as_str().map(str::to_string)).filter(|v| crate::tts::voice_id_ok(v)).unwrap_or_else(|| "auto".into());
         let resp = match tts_request(&body).and_then(|(text, rate)| crate::tts::speak(&text, &asked, rate)) {
-            Ok((wav, used)) => tiny_http::Response::from_data((*wav).clone()).with_header(header("Content-Type", "audio/wav").unwrap()).with_header(header("X-Voice", &used).unwrap()),
-            Err(e) => tiny_http::Response::from_data(json!({ "error": e }).to_string().into_bytes()).with_status_code(400).with_header(header("Content-Type", "application/json").unwrap()),
+            Ok((wav, used)) => tiny_http::Response::from_data((*wav).clone()).with_header(hdr("Content-Type", "audio/wav")).with_header(hdr("X-Voice", &used)),
+            Err(e) => tiny_http::Response::from_data(json!({ "error": e }).to_string().into_bytes()).with_status_code(400).with_header(hdr("Content-Type", "application/json")),
         };
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // Something said on a call, recorded by the phone: turned into text here, offline (whisper.cpp).
@@ -1369,14 +1396,14 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
                 (if crate::stt::model().is_none() { 503 } else { 400 }, json!({ "error": e }).to_string())
             }
         };
-        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_data(text.into_bytes()).with_status_code(status).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     // The restart note's Retry button on an older page does nothing.
     if old_page_refused(&method, &path, page.as_deref()) {
-        let resp = tiny_http::Response::from_data(json!({"ok": true}).to_string().into_bytes()).with_status_code(202).with_header(header("Content-Type", "application/json").unwrap());
-        let _ = req.respond(resp.with_header(header("Cache-Control", "no-store").unwrap()));
+        let resp = tiny_http::Response::from_data(json!({"ok": true}).to_string().into_bytes()).with_status_code(202).with_header(hdr("Content-Type", "application/json"));
+        let _ = req.respond(resp.with_header(hdr("Cache-Control", "no-store")));
         return;
     }
     let (status, kind, text) = route_from(&method, &url, auth.as_deref(), &body, s, trusted);
@@ -1389,7 +1416,7 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
     let tag = (method == "GET" && status == 200 && path.starts_with("/api/")).then(|| format!("\"{}\"", fingerprint(text.as_bytes())));
     if let (Some(t), Some(given)) = (&tag, &if_none) {
         if given.trim() == t {
-            let resp = tiny_http::Response::empty(304).with_header(header("ETag", t).unwrap()).with_header(header("Cache-Control", "no-store").unwrap());
+            let resp = tiny_http::Response::empty(304).with_header(hdr("ETag", t)).with_header(hdr("Cache-Control", "no-store"));
             let _ = req.respond(resp);
             return;
         }
@@ -1402,12 +1429,12 @@ fn handle(mut req: tiny_http::Request, s: &Shared, ctx: &egui::Context) {
         resp = resp.with_header(h);
     }
     // Never let Safari keep an old copy of the page or the chats.
-    resp = resp.with_header(header("Cache-Control", "no-store").unwrap());
+    resp = resp.with_header(hdr("Cache-Control", "no-store"));
     if zip {
-        resp = resp.with_header(header("Content-Encoding", "gzip").unwrap()).with_header(header("Vary", "Accept-Encoding").unwrap());
+        resp = resp.with_header(hdr("Content-Encoding", "gzip")).with_header(hdr("Vary", "Accept-Encoding"));
     }
     if let Some(t) = tag {
-        resp = resp.with_header(header("ETag", &t).unwrap());
+        resp = resp.with_header(hdr("ETag", &t));
     }
     let _ = req.respond(resp);
 }
@@ -1770,6 +1797,37 @@ mod tests {
         assert_eq!((code, kind), (200, "application/manifest+json"));
         assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
         assert_eq!(route("GET", "/api/me", None, "", &s).0, 401);
+    }
+
+    #[test]
+    fn a_bad_header_value_never_crashes_the_phone_server() {
+        // A stray line break or non-text byte in a value used to be an unwrap on None.
+        let h = hdr("ETag", "bad
+value");
+        assert!(!h.field.as_str().as_str().is_empty());
+        assert_eq!(hdr("Content-Type", "text/plain").value.as_str(), "text/plain");
+    }
+
+    #[test]
+    fn the_phone_is_told_which_page_is_newest() {
+        let s = shared();
+        let auth = format!("Bearer {}", s.token);
+        let (code, _, body) = route("GET", "/api/me", Some(&auth), "", &s);
+        assert_eq!(code, 200);
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["page"].as_str().unwrap().len(), 16);
+        assert_eq!(v["page"], page_id());
+    }
+
+    #[test]
+    fn slack_needs_the_pairing_and_a_real_looking_token() {
+        let s = shared();
+        let auth = format!("Bearer {}", s.token);
+        for (m, p) in [("GET", "/api/slack"), ("POST", "/api/slack/connect"), ("POST", "/api/slack/disconnect")] {
+            assert_eq!(route(m, p, None, "{}", &s).0, 401, "{p}");
+        }
+        // A wrong-looking token is refused before anything is sent to Slack or saved.
+        assert_eq!(route("POST", "/api/slack/connect", Some(&auth), r#"{"bot":"nope"}"#, &s).0, 400);
     }
 
     #[test]

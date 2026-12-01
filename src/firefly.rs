@@ -260,6 +260,36 @@ pub fn task_line(t: &Value, today: &str) -> String {
     format!("- {}", parts.join(" \u{b7} "))
 }
 
+/// A short note of the homework not done yet, for a voice call to know without looking it up first.
+/// Kept for 10 minutes and refreshed in the background, so a call never waits on Firefly:
+/// the first time it may be empty (the call then uses its look_up tool as before).
+pub fn homework_brief() -> String {
+    static CACHE: std::sync::Mutex<(Option<std::time::Instant>, String, bool)> = std::sync::Mutex::new((None, String::new(), false));
+    let Ok(mut c) = CACHE.lock() else { return String::new() };
+    let stale = c.0.is_none_or(|t| t.elapsed() > std::time::Duration::from_secs(600));
+    if stale && !c.2 {
+        c.2 = true;
+        std::thread::spawn(|| {
+            let text = homework("todo").unwrap_or_default();
+            if let Ok(mut c) = CACHE.lock() {
+                *c = (Some(std::time::Instant::now()), text, false);
+            }
+        });
+    }
+    if c.1.is_empty() {
+        return String::new();
+    }
+    let now = chrono::Local::now();
+    format!(
+        "
+
+What's due (from Firefly a few minutes ago; today is {}). \"Tomorrow\" is the next date, so work it out from the dates. You can answer from this straight away; use look_up if they ask about something not here or you need it fresh:
+{}",
+        now.format("%A %d %B %Y"),
+        c.1.chars().take(2500).collect::<String>()
+    )
+}
+
 /// The homework list for a Bot (what's to do, done, or everything).
 pub fn homework(arg: &str) -> Result<String, String> {
     let s = load();

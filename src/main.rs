@@ -241,7 +241,7 @@ fn main() -> eframe::Result {
     }
     let options = eframe::NativeOptions { viewport, ..Default::default() };
     if !checking {
-        update::start();
+        update::start(data.settings.auto_updates);
     }
     let r = eframe::run_native("Bot Chat", options, Box::new(move |cc| Ok(Box::new(app::BotApp::new(cc, data, shot)))));
     if let Err(e) = &r {
