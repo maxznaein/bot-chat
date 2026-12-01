@@ -34,11 +34,21 @@ Bot Chat is trying to be a free, open version of always-on agent apps like **Gro
 
 ## On your phone
 
-Open your Bots from your phone's home screen. Your chats stay on your PC; the phone page is a window into it. Left to right: your Bots, Connect apps (with logos), a Bot's page, and adding Slack.
+Open your Bots from your phone's home screen. Your chats stay on your PC; the phone page is a window into it. Left to right: a chat, your Bots, Connect apps (with logos), a Bot's page (with Delete Bot), and adding Slack.
 
 ![Bot Chat on a phone: Bots, Connect apps, a Bot's page and Add to Slack](docs/images/phone-overview.jpg)
 
 The pictures show sample chats, not real ones.
+
+## The website
+
+[maxznaein.github.io/bot-chat](https://maxznaein.github.io/bot-chat/) has a try-it-in-your-browser preview, a gallery of ready-made Bots, guides and the changelog.
+
+![The Bot Chat website home page](docs/images/site-home.jpg)
+
+![The Bot gallery: ready-made Bots to start with](docs/images/site-bots.jpg)
+
+![The changelog, with every update](docs/images/site-changelog.jpg)
 
 ## Run AI on your own laptop (free and private)
 
