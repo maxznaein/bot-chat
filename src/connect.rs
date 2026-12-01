@@ -86,6 +86,22 @@ fn logo_site(name: &str) -> Option<&'static str> {
         "Cloudflare" => "cloudflare.com",
         "Jam" => "jam.dev",
         "Parallel" => "parallel.ai",
+        "HeyGen" => "heygen.com",
+        "Runway" => "runwayml.com",
+        "Descript" => "descript.com",
+        "Framer" => "framer.com",
+        "Refero" => "refero.design",
+        "Lovable" => "lovable.dev",
+        "Opus Clip" => "opus.pro",
+        "fal" => "fal.ai",
+        "Magic Patterns" => "magicpatterns.com",
+        "Cartesia" => "cartesia.ai",
+        "Restream" => "restream.io",
+        "WordPress" => "wordpress.com",
+        "Excalidraw" => "excalidraw.com",
+        "Quo" => "quo.com",
+        "Replit" => "replit.com",
+        "21st.dev" => "21st.dev",
         "Basecamp" => "basecamp.com",
         "Readwise" => "readwise.io",
         "Guru" => "getguru.com",
@@ -214,16 +230,13 @@ pub fn sections(apps: &[(String, bool)], skills: &[(String, bool)], query: &str,
     if chip == 0 || chip == 2 {
         out.push(("Skills", rest(skills_all)));
     }
+    // Chip 3 is every online account; the chips after it are one group each (a second row of chips).
     if chip == 0 || chip == 3 {
         out.push(("Online accounts", online));
-        // Services with an official tool server, by group (Connect adds it and signs in).
-        let mut groups: Vec<&'static str> = Vec::new();
-        for (g, ..) in crate::mcp::CATALOGUE {
-            if !groups.contains(g) {
-                groups.push(g);
-            }
-        }
-        for g in groups {
+    }
+    // Services with an official tool server, by group (Connect adds it and signs in).
+    for (k, g) in crate::mcp::catalogue_groups().into_iter().enumerate() {
+        if chip == 0 || chip == 3 || chip == 4 + k {
             let items = crate::mcp::CATALOGUE.iter().filter(|c| c.0 == g && keep(c.1)).map(|c| Item { kind: Kind::Online, name: c.1.to_string(), on: false }).collect();
             out.push((g, items));
         }
@@ -285,7 +298,7 @@ pub fn show(app: &mut BotApp, ui: &mut Ui, full: Rect) {
                     let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.to_string(), ui_font(), pal.text));
                     let cr = Rect::from_min_size(pos2(cx, r.top() + 140.0), vec2(g.size().x + 24.0, 27.0));
                     let resp = ui.interact(cr, ui.scope_id().with(("connect-chip", k)), Sense::click());
-                    let picked = k == chip;
+                    let picked = k == chip || (k == 3 && chip > 3);
                     ui.painter().rect_filled(cr, CornerRadius::same(14), if picked { pal.text } else { pal.hover });
                     let colour = if picked { pal.elevated } else { pal.text };
                     let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.to_string(), ui_font(), colour));
@@ -295,8 +308,33 @@ pub fn show(app: &mut BotApp, ui: &mut Ui, full: Rect) {
                     }
                     cx = cr.right() + 8.0;
                 }
+                // The groups of online services, as a second row of chips (shown with Online accounts), wrapping.
+                let mut body_top = 180.0;
+                if chip >= 3 {
+                    let (mut gx, mut gy) = (r.left() + PAD, r.top() + 176.0);
+                    for (k, name) in crate::mcp::catalogue_groups().into_iter().enumerate() {
+                        let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.to_string(), ui_font(), pal.text));
+                        let w = g.size().x + 24.0;
+                        if gx + w > r.right() - PAD {
+                            gx = r.left() + PAD;
+                            gy += 34.0;
+                        }
+                        let cr = Rect::from_min_size(pos2(gx, gy), vec2(w, 27.0));
+                        let resp = ui.interact(cr, ui.scope_id().with(("connect-group-chip", k)), Sense::click());
+                        let picked = chip == 4 + k;
+                        ui.painter().rect_filled(cr, CornerRadius::same(14), if picked { pal.text } else { pal.hover });
+                        let colour = if picked { pal.elevated } else { pal.text };
+                        let g = ui.ctx().fonts_mut(|f| f.layout_no_wrap(name.to_string(), ui_font(), colour));
+                        ui.painter().galley(cr.center() - g.size() / 2.0, g, colour);
+                        if resp.clicked() {
+                            chip = if picked { 3 } else { 4 + k };
+                        }
+                        gx = cr.right() + 8.0;
+                    }
+                    body_top = gy - r.top() + 40.0;
+                }
                 // The sections.
-                let body = Rect::from_min_max(pos2(r.left(), r.top() + 180.0), pos2(r.right(), r.bottom() - 12.0));
+                let body = Rect::from_min_max(pos2(r.left(), r.top() + body_top), pos2(r.right(), r.bottom() - 12.0));
                 let mut list = ui.new_child(egui::UiBuilder::new().id_salt("connect-body").max_rect(body));
                 egui::ScrollArea::vertical().id_salt("connect-list").auto_shrink([false, false]).show(&mut list, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);

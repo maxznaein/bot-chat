@@ -392,6 +392,20 @@ pub const CATALOGUE: &[(&str, &str, &str, bool)] = &[
     ("Design and websites", "Webflow", "https://mcp.webflow.com/mcp", true),
     ("Design and websites", "Wix", "https://mcp.wix.com/sse", true),
     ("Design and websites", "Gamma", "https://mcp.gamma.app/mcp", true),
+    ("Design and websites", "HeyGen", "https://mcp.heygen.com/mcp/v1/", true),
+    ("Design and websites", "Runway", "https://mcp.runwayml.com/mcp", true),
+    ("Design and websites", "Descript", "https://api.descript.com/v2/mcp", true),
+    ("Design and websites", "Framer", "https://mcp.framer.com/mcp", true),
+    ("Design and websites", "Refero", "https://api.refero.design/mcp", true),
+    ("Design and websites", "Lovable", "https://mcp.lovable.dev/mcp", true),
+    ("Design and websites", "Opus Clip", "https://mcp.opus.pro/mcp", true),
+    ("Design and websites", "fal", "https://mcp.fal.ai/mcp", true),
+    ("Design and websites", "Magic Patterns", "https://mcp.magicpatterns.com/mcp", true),
+    ("Design and websites", "Cartesia", "https://mcp.cartesia.ai/mcp", true),
+    ("Design and websites", "Restream", "https://mcp.restream.io/mcp", true),
+    ("Design and websites", "WordPress", "https://public-api.wordpress.com/wpcom/v2/mcp/v1", true),
+    ("Design and websites", "Excalidraw", "https://mcp.excalidraw.com/mcp", false),
+    ("Calls and messages", "Quo", "https://mcp.quo.com/mcp", true),
     ("Design and websites", "Slides.com", "https://slides.com/mcp", true),
     ("Design and websites", "Lucid", "https://mcp.lucid.app/mcp", true),
     ("Design and websites", "Higgsfield", "https://mcp.higgsfield.ai/mcp", true),
@@ -418,12 +432,25 @@ pub const CATALOGUE: &[(&str, &str, &str, bool)] = &[
     ("Coding", "Sentry", "https://mcp.sentry.dev/mcp", true),
     ("Coding", "Cloudflare", "https://bindings.mcp.cloudflare.com/mcp", true),
     ("Coding", "Jam", "https://mcp.jam.dev/mcp", true),
+    ("Coding", "Replit", "https://mcp.replit.com/mcp", false),
+    ("Coding", "21st.dev", "https://mcp.21st.dev/mcp", false),
     ("Coding", "Hugging Face", "https://huggingface.co/mcp", false),
     ("Coding", "Cloudflare docs", "https://docs.mcp.cloudflare.com/mcp", false),
     ("Coding", "DeepWiki", "https://mcp.deepwiki.com/mcp", false),
     ("Research", "Exa search", "https://mcp.exa.ai/mcp", false),
     ("Research", "Parallel", "https://search-mcp.parallel.ai/mcp", true),
 ];
+
+/// The catalogue groups, in order (they are the category buttons in Connect Apps).
+pub fn catalogue_groups() -> Vec<&'static str> {
+    let mut groups: Vec<&'static str> = Vec::new();
+    for (g, ..) in CATALOGUE {
+        if !groups.contains(g) {
+            groups.push(g);
+        }
+    }
+    groups
+}
 
 /// The name a catalogue service gets in the Plug-in tools list (one word, as tool lines need).
 pub fn catalogue_key(name: &str) -> String {

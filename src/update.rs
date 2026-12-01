@@ -127,6 +127,10 @@ pub fn start() {
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
         let _ = std::fs::remove_file(dir.join("bot-chat.old.exe"));
     }
+    // For looking at the "new version ready" page: BOTCHAT_PREVIEW_UPDATE=13 shows it (Restart just reopens this app).
+    if let Some(n) = std::env::var("BOTCHAT_PREVIEW_UPDATE").ok().and_then(|v| v.parse::<u64>().ok()) {
+        READY.store(n, Ordering::SeqCst);
+    }
     if BUILD == 0 {
         return;
     }

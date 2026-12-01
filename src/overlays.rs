@@ -1398,7 +1398,8 @@ pub fn character_sheet(app: &BotApp, ui: &mut Ui, full: Rect) {
     }
 }
 
-/// "A new version of Bot Chat is ready": a small bar at the top with Restart, like other desktop apps.
+/// "A new version of Bot Chat is ready": a centred page with the progress bar full and a Restart button
+/// (Later puts it away until next time). Pressing Restart shows "Restarting..." for a moment, then restarts.
 fn update_bar(ui: &mut Ui) {
     use std::sync::atomic::Ordering;
     let ready = crate::update::READY.load(Ordering::SeqCst);
@@ -1406,15 +1407,55 @@ fn update_bar(ui: &mut Ui) {
         return;
     }
     let pal = p();
-    egui::Area::new(Id::new("update-bar")).order(Order::Foreground).anchor(Align2::CENTER_TOP, vec2(0.0, 12.0)).show(ui.ctx(), |ui| {
-        egui::Frame::NONE.fill(pal.elevated).corner_radius(CornerRadius::same(18)).stroke(Stroke::new(1.0, pal.border_soft)).inner_margin(egui::Margin::symmetric(14, 8)).shadow(egui::Shadow { offset: [0, 4], blur: 18, spread: 0, color: Color32::from_black_alpha(40) }).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("A new version of Bot Chat is ready.").font(ui_font()).color(pal.text));
-                if primary_button(ui, "Restart", false) {
-                    crate::update::restart(ui.ctx());
-                }
-                if secondary_button(ui, "Later") {
-                    crate::update::DISMISSED.store(true, Ordering::SeqCst);
+    let ctx = ui.ctx().clone();
+    let screen = ctx.content_rect();
+    let restarting = Id::new("update-restarting");
+    let started: Option<f64> = ctx.data(|d| d.get_temp(restarting));
+    let now = ctx.input(|i| i.time);
+    if started.is_some_and(|t| now - t > 0.9) {
+        crate::update::restart(&ctx);
+        return;
+    }
+    if started.is_some() {
+        ctx.request_repaint();
+    }
+    let pink = Color32::from_rgb(0xf0, 0x32, 0x8e);
+    egui::Area::new(Id::new("update-screen")).order(Order::Foreground).fixed_pos(screen.min).show(&ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click());
+        ui.painter().rect_filled(rect, 0.0, pal.pane);
+        // Bot Chat's own face: a pink round shape with two eyes.
+        let face = pos2(rect.center().x, rect.center().y - 142.0);
+        ui.painter().circle_filled(face, 28.0, pink);
+        for dx in [4.0, 15.0] {
+            ui.painter().rect_filled(Rect::from_center_size(face + vec2(dx, -2.0), vec2(5.0, 13.0)), CornerRadius::same(3), Color32::WHITE);
+        }
+        let body = Rect::from_center_size(pos2(rect.center().x, rect.center().y + 10.0), vec2(360.0, 200.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(egui::RichText::new(if started.is_some() { "Restarting\u{2026}" } else { "A new Bot Chat is ready" }).font(bold_font(20.0)).color(pal.text));
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(if started.is_some() { "One moment." } else { "Restart to use it. It takes a few seconds." }).font(small_font()).color(pal.text3));
+                ui.add_space(16.0);
+                let (bar, _) = ui.allocate_exact_size(vec2(300.0, 6.0), Sense::hover());
+                ui.painter().rect_filled(bar, CornerRadius::same(3), pal.hover);
+                ui.painter().rect_filled(bar, CornerRadius::same(3), pink);
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(format!("Bot Chat update {ready}")).font(small_font()).color(pal.text3));
+                ui.add_space(16.0);
+                if started.is_none() {
+                    if primary_button(ui, "Restart to update", false) {
+                        ctx.data_mut(|d| d.insert_temp(restarting, now));
+                    }
+                    ui.add_space(8.0);
+                    let later = ui.add(egui::Label::new(egui::RichText::new("Later").font(small_font()).color(pal.text3)).sense(Sense::click()));
+                    if later.clicked() {
+                        crate::update::DISMISSED.store(true, Ordering::SeqCst);
+                    }
+                    ui.add_space(4.0);
+                    let link = ui.add(egui::Label::new(egui::RichText::new("Download the latest version").font(small_font()).color(pal.text3).underline()).sense(Sense::click()));
+                    if link.clicked() {
+                        ctx.open_url(egui::OpenUrl::new_tab("https://github.com/maxznaein/bot-chat/releases/latest"));
+                    }
                 }
             });
         });
