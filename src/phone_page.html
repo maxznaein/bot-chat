@@ -38,6 +38,7 @@ svg{display:block}
 .heroFace{position:relative;width:88px;height:88px}
 .heroFace img{width:100%;height:100%;animation:breathe 3.4s ease-in-out infinite}
 .heroFace .online{width:18px;height:18px;right:2px;bottom:4px;border-width:3px}
+.heroFace .star{position:absolute;right:-2px;bottom:2px;width:26px;height:26px;border-radius:50%;background:#f0a030;border:3px solid var(--bg);display:grid;place-items:center}
 .heroName{font-size:13px;margin-top:8px;color:var(--text)}
 .row{display:flex;align-items:center;gap:14px;padding:10px 18px;min-height:72px;width:100%;text-align:left}
 .row:active{background:var(--line)}
@@ -428,7 +429,8 @@ button.birow:active{background:var(--line)}
 /* P0-P3 Parity Enhancements */
 .row .last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .workBadge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(245,158,11,.15);color:#d97706;margin-left:6px;flex:none}
-.activeWorkBar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 16px 10px;padding:10px 14px;border-radius:16px;background:var(--card);box-shadow:var(--shadow);border:1px solid var(--frost-line)}
+.activeWorkBar{display:none;align-items:center;justify-content:space-between;gap:8px;margin:4px 16px 10px;padding:10px 14px;border-radius:16px;background:var(--card);box-shadow:var(--shadow);border:1px solid var(--frost-line)}
+.activeWorkBar.busy{display:flex}
 .activeWorkInfo{display:flex;flex-direction:column;min-width:0;flex:1}
 .activeWorkTitle{font-size:13px;font-weight:700;color:var(--text)}
 .activeWorkSub{font-size:12px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -459,7 +461,7 @@ button.birow:active{background:var(--line)}
     <button id="newChat" class="round press" aria-label="New chat"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4v16M4 12h16"/></svg></button>
   </div>
   <main>
-    <button id="hero" type="button" class="hero press hidden"><div class="heroFace"><img id="heroImg" alt=""><i class="online"></i></div><div class="heroName" id="heroName"></div></button>
+    <button id="hero" type="button" class="hero press hidden"><div class="heroFace"><img id="heroImg" alt=""><i class="star"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff"><path d="M12 3.2l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.3 9.5l6.1-.7z"/></svg></i></div><div class="heroName" id="heroName"></div></button>
     <div id="activeWorkBar" class="activeWorkBar">
       <div class="activeWorkInfo">
         <div class="activeWorkTitle" id="activeWorkTitle">Active Tasks &amp; Routines</div>
@@ -468,7 +470,7 @@ button.birow:active{background:var(--line)}
       <button type="button" id="openRoutinesBtn" class="activeWorkBtn press">Schedules</button>
     </div>
     <div id="homeRetryBar" class="retryBar hidden"><span id="homeRetryMsg">Connection issue — showing cached chats</span><button type="button" id="homeRetryBtn">Retry</button></div>
-    <div id="homeSearchChips" class="cachips" style="padding:0 16px 6px;display:flex;gap:6px;overflow-x:auto;">
+    <div id="homeSearchChips" class="cachips" style="padding:0 16px 6px;display:none;gap:6px;overflow-x:auto;">
       <button type="button" class="cachip on" data-sc="all">All</button>
       <button type="button" class="cachip" data-sc="bots">Bots</button>
       <button type="button" class="cachip" data-sc="messages">Messages</button>
@@ -478,7 +480,7 @@ button.birow:active{background:var(--line)}
     <div id="list"></div>
   </main>
   <div class="hbottom">
-    <button id="grid" class="round press" aria-label="Bots" title="Manage Bots"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.5v7M13.5 17h7"/></svg></button>
+    <button id="grid" class="round press" aria-label="Connect apps" title="Connect apps"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.5v7M13.5 17h7"/></svg></button>
     <label class="search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 20 20"/></svg><input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search"></label>
   </div>
 </div>
@@ -769,6 +771,8 @@ function renderList(force){
  const sorted=sortChatsRecent(chats);
  const k=JSON.stringify(sorted)+'|'+filter+'|'+searchCat+'|'+fileType+'|'+JSON.stringify(compLiveState);if(!force&&k===listKey)return;listKey=k;
  const h=hero();$('hero').classList.toggle('hidden',!h||!!filter||searchCat!=='all');
+ {const searching=!!filter||searchCat!=='all';const hc=$('homeSearchChips');if(hc)hc.style.display=searching?'flex':'none';
+  const wb=$('activeWorkBar');if(wb)wb.classList.toggle('busy',compLiveState.state==='working');}
  if(h){$('hero').dataset.chat=h.id;const src=svgUrl(h.face);if($('heroImg').getAttribute('src')!==src)$('heroImg').src=src;$('heroName').textContent=h.name;}
  const f=filter.toLowerCase();
  if(searchCat==='files'){
@@ -793,7 +797,7 @@ function renderList(force){
   if(searchCat==='files'&&!(Array.isArray(c.files)?c.files.length>0:c.files>0))return false;
   if(searchCat==='routines'&&!(c.routines>0))return false;
   if(filter)return (c.name+' '+c.title+' '+c.last).toLowerCase().includes(f);
-  return true;// the main Bot is in the list too (as well as the big face at the top)
+  return !(h&&c.id===h.id);// the main Bot is the big face at the top, not repeated here
  }).map(c=>{
   const a=el('button','row');a.type='button';a.dataset.chat=c.id;
   const fc=el('div','face');fc.append(faceImg(c.face));
@@ -804,8 +808,6 @@ function renderList(force){
   if(isWork){
     const elapsed=isLiveBot&&compLiveState.elapsed_sec?(' '+Math.floor(compLiveState.elapsed_sec/60)+':'+String(compLiveState.elapsed_sec%60).padStart(2,'0')):'';
     nm.append(el('span','workBadge',(isLiveBot&&compLiveState.step?compLiveState.step:'Working')+elapsed));
-  } else if(c.routines>0){
-    nm.append(el('span','workBadge','Scheduled'));
   }
   l1.append(nm,el('div','time',when(c.time)));
   if(c.unread)l1.append(el('div','unread'));
@@ -1164,7 +1166,7 @@ window.addEventListener('unhandledrejection',e=>{report('promise: '+(e.reason&&e
 function closeChat(){if(call)endCall();open=null;$('chat').style.width='';closeVirtualComputer();closeMenu();show(false);document.documentElement.style.removeProperty('--accent');renderList(true);loadChats();}
 $('back').onclick=()=>history.state&&history.state.chat?history.back():closeChat();
 window.onpopstate=()=>{if(open)closeChat();};
-$('grid').onclick=()=>openBotManagerSheet();
+$('grid').onclick=()=>openConnect();
 $('q').oninput=e=>{filter=e.target.value.trim();renderList();};
 $('more').onclick=()=>{
   if(!open)return;
@@ -2667,45 +2669,41 @@ function alertFinished(){for(const c of chats){const was=lastWorking[c.bot_id],n
   if(was&&!now&&c.notifications!==false&&!(open&&open.bot_id===c.bot_id&&!document.hidden)&&!(call&&call.chat.bot_id===c.bot_id)){toast(c.name+' has finished',3200);}
   lastWorking[c.bot_id]=now;}}
 // ---------- Connect apps ----------
-// Bot Chat has no app plugins yet, so this is an honest list: what is really
-// connected (Claude, ChatGPT, Tailscale) and the apps that are coming.
-const CATS=['All','Email','Calendar','Files','Notes','Work','AI','Developer','Network'];
-const APPS=[
- {id:'gmail',name:'Gmail',sub:'Read, search and draft email',cat:'Email',bg:'#d93f33',l:'G',you:1},
- {id:'gcal',name:'Google Calendar',sub:'See your day and plan meetings',cat:'Calendar',bg:'#2f6fd6',l:'31',you:1},
- {id:'gdrive',name:'Google Drive',sub:'Find and read your documents',cat:'Files',bg:'#1e9e5a',l:'D',you:1},
- {id:'notion',name:'Notion',sub:'Search your pages and notes',cat:'Notes',bg:'#2b2b2b',l:'N',you:1},
- {id:'claude',name:'Claude',sub:'Text chat in Bot Chat',cat:'AI',bg:'#c8693f',l:'C',key:'claude'},
- {id:'chatgpt',name:'ChatGPT',sub:'Voice calls and voice messages',cat:'AI',bg:'#10a37f',l:'AI',key:'openai'},
- {id:'tailscale',name:'Tailscale',sub:'Lets this phone reach Bot Chat on your PC',cat:'Network',bg:'#3d3d43',l:'T',net:1},
- {id:'outlook',name:'Outlook',sub:'Email and calendar from Microsoft',cat:'Email',bg:'#1565c0',l:'O'},
- {id:'slack',name:'Slack',sub:'Catch up on channels and messages',cat:'Work',bg:'#5b2a63',l:'S'},
- {id:'github',name:'GitHub',sub:'Issues, pull requests and code',cat:'Developer',bg:'#24292f',l:'GH'},
- {id:'dropbox',name:'Dropbox',sub:'Open files you keep in Dropbox',cat:'Files',bg:'#2a62e8',l:'Db'},
- {id:'linear',name:'Linear',sub:'Track issues and projects',cat:'Work',bg:'#5e5ce6',l:'L'},
-];
-let caCat='All',caFilter='';
-function appState(a){const s=S||{};if(a.key)return s[a.key]?'on':'pc';if(a.net)return(/^100\.|\.ts\.net$/.test(location.hostname)||trusted)?'on':'soon';return'soon';}
-function connectedCount(){return APPS.filter(a=>appState(a)==='on').length;}
+// The real list from your PC (/api/apps): your accounts first, then every app Bot Chat can connect to,
+// each with its own logo. Connect starts the app's sign-in page on your PC.
+let APPS=[],caCat='All',caFilter='',caTimer=0;
+async function loadApps(){try{const l=await api('/api/apps');if(Array.isArray(l)){APPS=l;if(!$('casheet').classList.contains('hidden'))renderConnect();}}catch(_){}}
+function connectedCount(){return APPS.filter(a=>a.state==='on').length;}
 function caLead(){const d=el('div','caicon','+');d.style.cssText='width:34px;height:34px;border-radius:10px;font-size:20px;background:var(--text);color:var(--bg);font-weight:500';return d;}
-function caRow(a){const r=el('div','carow');const i=el('div','caicon',a.l);i.style.background=a.bg;if(a.l.length>1)i.style.fontSize='18px';
- const st=appState(a);const syncTxt=st==='on'?'Connected · Last sync: Live':'Not connected · Last sync: —';
- const t=el('div','catext');t.append(el('div','caname',a.name),el('div','casub',a.sub+' ('+syncTxt+')'));
- const b=el('button','cabtn press',st==='on'?'Connected':st==='pc'?'Add on PC':'Coming soon');b.type='button';
- if(st==='pc')b.onclick=()=>toast('Add the '+a.name+' key in Bot Chat on your PC (Settings).');else b.disabled=true;
- r.append(i,t,b);return r;}
+function caIcon(a){const i=el('div','caicon');i.style.background='#fff';i.style.color='#333';
+ const fb=()=>{i.textContent=a.name.charAt(0).toUpperCase();};
+ if(a.logo){const im=new Image();im.alt='';im.style.cssText='width:32px;height:32px;object-fit:contain';im.onerror=fb;im.src=a.logo;i.append(im);}else fb();return i;}
+async function connectApp(a){try{await api('/api/apps/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:a.name})});
+ a.state='working';a.error='';renderConnect();toast('Finish signing in to '+a.name+' on your PC.',6000);
+ clearTimeout(caTimer);const again=()=>{if($('casheet').classList.contains('hidden')||!APPS.some(x=>x.state==='working'))return;loadApps().then(()=>{caTimer=setTimeout(again,3000);});};caTimer=setTimeout(again,3000);}
+ catch(e){toast(e.message||'Couldn’t connect');}}
+function caRow(a){const r=el('div','carow');const t=el('div','catext');
+ const sub=a.state==='on'?'Connected':a.state==='working'?'Finish signing in on your PC…':a.error?a.error:a.how==='pc'?'Set up in Settings on your PC':a.how==='none'?'Not available yet':a.group;
+ t.append(el('div','caname',a.name),el('div','casub',sub));
+ const label=a.state==='on'?'Connected':a.state==='working'?'Connecting…':a.how==='pc'?'On your PC':a.how==='none'?'Not yet':'Connect';
+ const b=el('button','cabtn press',label);b.type='button';
+ if(a.state==='on'||a.state==='working'||a.how==='none')b.disabled=true;
+ else if(a.how==='pc')b.onclick=()=>toast('Set up '+a.name+' in Bot Chat on your PC (Settings).');
+ else b.onclick=()=>connectApp(a);
+ r.append(caIcon(a),t,b);return r;}
 function caSection(title,list){if(!list.length)return[];const h=el('div','casec');h.append(el('span','',title),chev());return[h,...list.map(caRow)];}
+function caCats(){const g=['All'];for(const a of APPS)if(!g.includes(a.group))g.push(a.group);return g;}
 function renderConnect(){$('capill').textContent=connectedCount()+' connected';
- const chips=el('div','cachips');for(const c of CATS){const b=el('button','cachip press'+(c===caCat?' on':''),c);b.type='button';b.onclick=()=>{caCat=c;renderConnect();};chips.append(b);}
- const f=caFilter.toLowerCase();const match=a=>(caCat==='All'||a.cat===caCat)&&(!f||(a.name+' '+a.sub+' '+a.cat).toLowerCase().includes(f));
- const els=[chips,...caSection('For You',APPS.filter(a=>a.you&&match(a))),...caSection('Featured',APPS.filter(a=>!a.you&&match(a)))];
- if(els.length===1)els.push(el('div','empty','No apps match.'));
- els.push(el('div','cafoot','Bot Chat can’t connect to these apps yet. Apps marked Coming soon will appear here when they work; Claude and ChatGPT use the keys saved on your PC.'));
+ const chips=el('div','cachips');for(const c of caCats()){const b=el('button','cachip press'+(c===caCat?' on':''),c);b.type='button';b.onclick=()=>{caCat=c;renderConnect();};chips.append(b);}
+ const f=caFilter.toLowerCase();const match=a=>(caCat==='All'||a.group===caCat)&&(!f||(a.name+' '+a.group).toLowerCase().includes(f));
+ const els=[chips];for(const g of caCats().slice(1))els.push(...caSection(g,APPS.filter(a=>a.group===g&&match(a))));
+ if(els.length===1)els.push(el('div','empty',APPS.length?'No apps match.':'Loading apps…'));
+ els.push(el('div','cafoot','Connect opens the app’s own sign-in page on your PC. Anything a Bot does with these still asks you first, and payment apps aren’t included.'));
  const body=$('cabody');const sx=body.querySelector('.cachips');const keep=sx?sx.scrollLeft:0;body.replaceChildren(...els);chips.scrollLeft=keep;}
-function openConnect(){const sh=$('casheet');caFilter='';$('caq').value='';caCat='All';renderConnect();sh.classList.remove('hidden');requestAnimationFrame(()=>requestAnimationFrame(()=>sh.classList.add('open')));}
-function closeConnect(){$('casheet').classList.remove('open');setTimeout(()=>$('casheet').classList.add('hidden'),380);}
+function openConnect(){const sh=$('casheet');caFilter='';$('caq').value='';caCat='All';renderConnect();loadApps();sh.classList.remove('hidden');requestAnimationFrame(()=>requestAnimationFrame(()=>sh.classList.add('open')));}
+function closeConnect(){$('casheet').classList.remove('open');clearTimeout(caTimer);setTimeout(()=>$('casheet').classList.add('hidden'),380);}
 $('caclose').onclick=closeConnect;$('caq').oninput=e=>{caFilter=e.target.value.trim();renderConnect();};
-function start(){api('/api/me').then(m=>{if(m.initial)$('meI').textContent=m.initial;if(m.secure){secureUrl=m.secure;upgradeToHttps();}}).catch(()=>{});
+function start(){loadApps();api('/api/me').then(m=>{if(m.initial)$('meI').textContent=m.initial;if(m.secure){secureUrl=m.secure;upgradeToHttps();}}).catch(()=>{});
  try{if(!sessionStorage.getItem('botchat-viewed')){sessionStorage.setItem('botchat-viewed','1');clog('page opened');}}catch(_){}
  loadChats().then(()=>{const c=q.get('c');if(c&&!open){const x=chats.find(y=>String(y.id)===c);if(x)openChat(x);}});pollTimer=setTimeout(poll,3000);}
 // Polling: quick while a reply is coming, slower when nothing is happening,

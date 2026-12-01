@@ -188,6 +188,28 @@ fn logo(name: &str, ctx: &egui::Context) -> Option<String> {
     None
 }
 /// The Google apps, all connected at once by one Google sign-in.
+/// The apps the phone page lists (JSON): the accounts that connect in Settings on the PC, then every
+/// service in the catalogue, each with its logo address and whether it is connected or signing in now.
+pub fn apps_json() -> String {
+    use serde_json::json;
+    let mut v = Vec::new();
+    for n in ONLINE {
+        let st = connected(n);
+        v.push(json!({ "name": n, "group": "Your accounts", "how": if st.is_some() { "pc" } else { "none" }, "state": if st == Some(true) { "on" } else { "off" }, "logo": logo_url(n) }));
+    }
+    for (g, n, _, _) in crate::mcp::CATALOGUE {
+        let key = crate::mcp::catalogue_key(n);
+        let (working, error) = match crate::mcp_auth::status(&key) {
+            Some(crate::mcp_auth::Status::Working) => (true, String::new()),
+            Some(crate::mcp_auth::Status::Done(Err(e))) => (false, e),
+            _ => (false, String::new()),
+        };
+        let state = if crate::mcp::catalogue_connected(n) { "on" } else if working { "working" } else { "off" };
+        v.push(json!({ "name": n, "group": g, "how": "connect", "state": state, "error": error, "logo": logo_url(n) }));
+    }
+    serde_json::Value::Array(v).to_string()
+}
+
 /// The online accounts that connect in Settings (Google, Outlook, Slack, Teams), and whether each is connected now.
 fn connected(name: &str) -> Option<bool> {
     match name {

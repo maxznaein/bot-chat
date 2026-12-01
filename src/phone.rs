@@ -820,6 +820,19 @@ pub fn route_from(method: &str, url: &str, auth: Option<&str>, body: &str, share
             }
             json_reply(202, json!({"ok": true}).to_string())
         }
+        // The apps list for the phone's Connect apps, and Connect (the sign-in page opens on the PC).
+        ("GET", ["api", "apps"]) => json_reply(200, crate::connect::apps_json()),
+        ("POST", ["api", "apps", "connect"]) => {
+            let v = serde_json::from_str::<serde_json::Value>(body).unwrap_or_default();
+            let name = v["name"].as_str().unwrap_or("");
+            if !crate::mcp::CATALOGUE.iter().any(|c| c.1 == name) {
+                return json_reply(400, json!({"error": "not one of the apps"}).to_string());
+            }
+            match crate::mcp::catalogue_connect(name, &egui::Context::default()) {
+                Ok(()) => json_reply(202, json!({"ok": true}).to_string()),
+                Err(e) => json_reply(500, json!({"error": e}).to_string()),
+            }
+        }
         ("GET", ["api", "voices"]) => json_reply(200, crate::tts::voices_json()),
         ("GET", ["api", "stt"]) => json_reply(200, crate::stt::info_json()),
         ("GET", ["api", "looks"]) => json_reply(200, looks().to_string()),
@@ -1757,6 +1770,24 @@ mod tests {
         assert_eq!((code, kind), (200, "application/manifest+json"));
         assert!(serde_json::from_str::<serde_json::Value>(&body).is_ok());
         assert_eq!(route("GET", "/api/me", None, "", &s).0, 401);
+    }
+
+    #[test]
+    fn the_phone_lists_apps_and_only_connects_listed_ones() {
+        let s = shared();
+        let auth = format!("Bearer {}", s.token);
+        assert_eq!(route("GET", "/api/apps", None, "", &s).0, 401);
+        assert_eq!(route("POST", "/api/apps/connect", None, r#"{"name":"Notion"}"#, &s).0, 401);
+        let (code, _, body) = route("GET", "/api/apps", Some(&auth), "", &s);
+        assert_eq!(code, 200);
+        let list: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let names: Vec<&str> = list.as_array().unwrap().iter().filter_map(|a| a["name"].as_str()).collect();
+        assert!(names.contains(&"Notion") && names.contains(&"Gmail"));
+        assert!(list.as_array().unwrap().iter().all(|a| a["logo"].as_str().is_some_and(|l| l.starts_with("https://"))));
+        // Anything not in the list is refused (nothing is added to the PC's tool list).
+        for bad in [r#"{"name":"Evil"}"#, r#"{"name":"Gmail"}"#, "nonsense", r#"{}"#] {
+            assert_eq!(route("POST", "/api/apps/connect", Some(&auth), bad, &s).0, 400, "{bad}");
+        }
     }
 
     #[test]
