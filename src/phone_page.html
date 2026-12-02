@@ -475,7 +475,7 @@ button.birow:active{background:var(--line)}
 .composer .cbtnLbl span{display:none}
 .vcHead,.vcTake{display:none}
 @media (max-width:879px){
- .vcDrawer{z-index:110}.vcBackdrop{z-index:109}
+ .vcDrawer{z-index:110;transform:translateY(5%) scale(.97)!important;opacity:0;transition:transform .3s cubic-bezier(.2,.8,.2,1),opacity .25s ease}.vcDrawer.open{transform:none!important;opacity:1}.vcBackdrop{z-index:109}
  .vcEmergencyBack,.vcTopBar,.vcResizer{display:none!important}
  .vcHead{display:flex;position:absolute;left:0;right:0;top:0;z-index:5;align-items:center;justify-content:space-between;padding:max(10px,env(safe-area-inset-top,10px)) 14px 10px}
  .vcRound{width:48px;height:48px;border-radius:50%;border:0;background:rgba(40,40,44,.92);color:#fff;display:grid;place-items:center;font-size:22px;font-weight:500;cursor:pointer}

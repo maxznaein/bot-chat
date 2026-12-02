@@ -1156,7 +1156,11 @@ impl BotApp {
         let drafted = self.data.chat(chat_id).and_then(|c| c.messages.last()).filter(|m| m.text.starts_with(DRAFT_FOR) && m.choices == [crate::chatapps::SEND, crate::chatapps::DONT]).map(|m| (m.text.clone(), m.question.clone()));
         if let Some((head, text)) = drafted.filter(|_| choice == crate::chatapps::SEND || choice == crate::chatapps::DONT) {
             let place = head.trim_start_matches(DRAFT_FOR).to_string();
-            let to = match place.strip_prefix("Slack ") { Some(c) => format!("slack:{c}"), None => "teams".to_string() };
+            let to = match (place.strip_prefix("Slack "), place.strip_prefix(crate::chatapps::MAIL_TO)) {
+                (Some(c), _) => format!("slack:{c}"),
+                (_, Some(a)) => format!("mail:{a}"),
+                _ => "teams".to_string(),
+            };
             let said = if choice == crate::chatapps::SEND {
                 match crate::chatapps::send(&crate::chatapps::Draft { to, text: text.clone() }) {
                     Ok(t) => t,

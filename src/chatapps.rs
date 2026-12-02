@@ -232,14 +232,22 @@ pub fn draft(reply: &str) -> Option<Draft> {
 
 /// Where a draft goes, in words for its card.
 pub fn draft_place(d: &Draft) -> String {
-    match d.to.strip_prefix("slack:") {
-        Some(c) => format!("Slack {c}"),
-        None => "Microsoft Teams".into(),
+    match (d.to.strip_prefix("slack:"), d.to.strip_prefix("mail:")) {
+        (Some(c), _) => format!("Slack {c}"),
+        (_, Some(a)) => format!("{MAIL_TO}{a}"),
+        _ => "Microsoft Teams".into(),
     }
 }
 
+/// The card heading for an email ("Draft for Email to a@b.com"); its text is the subject, a new line, then the email.
+pub const MAIL_TO: &str = "Email to ";
+
 /// Sends a draft (only after the person pressed Send it).
 pub fn send(d: &Draft) -> Result<String, String> {
+    if let Some(addr) = d.to.strip_prefix("mail:") {
+        let (subject, body) = d.text.split_once('\n').unwrap_or(("", &d.text));
+        return crate::google::send_mail(addr, subject.trim(), body.trim());
+    }
     match d.to.strip_prefix("slack:") {
         Some(c) => slack_post(c, &d.text, None),
         None => teams_post(&d.text),
@@ -289,6 +297,16 @@ pub fn strip(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_email_card_names_who_it_goes_to_and_needs_a_real_address() {
+        let d = Draft { to: "mail:a@b.com".into(), text: "Hi
+Hello".into() };
+        assert_eq!(draft_place(&d), "Email to a@b.com");
+        let bad = Draft { to: "mail:nobody".into(), text: "Hi
+Hello".into() };
+        assert!(send(&bad).unwrap_err().contains("real address"));
+    }
 
     #[test]
     fn drafts_are_found_and_never_sent_by_themselves() {

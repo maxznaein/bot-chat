@@ -510,6 +510,8 @@ fn small_pill(ui: &mut Ui, label: &str) -> egui::Response {
 
 /// A bigger view of the Bot's computer: its live picture while it works, quiet otherwise.
 pub fn computer_view(app: &mut BotApp, ui: &mut Ui, full: Rect) {
+    // The window eases open (fades in over a fifth of a second) each time, rather than appearing at once.
+    let opened = ui.ctx().animate_bool_with_time_and_easing(Id::new("computer-open"), app.computer_view, 0.22, egui::emath::easing::cubic_out);
     if !app.computer_view {
         return;
     }
@@ -528,6 +530,7 @@ pub fn computer_view(app: &mut BotApp, ui: &mut Ui, full: Rect) {
     let modal = egui::Modal::new(Id::unique("computer-view")).frame(dialog_frame()).backdrop_color(Color32::from_black_alpha(40)).show(ui.ctx(), |ui| {
         let w = (full.width() - 240.0).clamp(340.0, 760.0);
         ui.set_width(w);
+        ui.set_opacity(0.2 + 0.8 * opened);
         title(ui, "Bot's computer");
         // Take over: your clicks and typing go to the Bot's own browser (to sign in to a site, say).
         let (take_id, typed_id) = (Id::new("bc-take-over"), Id::new("bc-take-typed"));
