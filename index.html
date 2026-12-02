@@ -1301,10 +1301,34 @@
 #bca .bd-rt small{display:block;color:var(--t3)}
 #bca .bd-rt button{border:0;background:none;color:#0b6dd3;font-size:13.5px;padding:4px 6px}
 #bca .bd-rl{display:block;font-size:10.5px;color:var(--t3);line-height:1;margin-top:-2px}
+#bca .bd-banner{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:center;font-size:13px;color:var(--t2);padding:0 0 8px}
+#bca .bd-banner a{color:#fff;background:#1c1c1c;border-radius:999px;padding:5px 14px;text-decoration:none;font-weight:600}
+#bca .bd-sample{max-width:760px;margin:0 auto}
+#bca .bd-sample .bca-fine{text-align:center;margin:14px 0 4px}
 #bca .bd-notes h5{margin:12px 0 4px;font-size:13px;color:var(--t2);text-transform:uppercase;letter-spacing:.04em}
 #bca .bd-notes li{margin:3px 0}
 </style>
 <script>
+/*bcd-logic-start*/
+var BCD = (function(){
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function clock(d){ d = d || new Date(); var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  var DOWNLOAD = 'https://github.com/maxznaein/bot-chat/releases/latest';
+  var BANNER = 'Demo: nothing here is a real Bot. The real thing runs in the Bot Chat app on your PC.';
+  function sampleChat(now){
+    var t = function(add){ return clock(new Date(now.getTime() + add * 60000)); };
+    return [
+      { who: 'me', text: 'What homework is due this week?', time: t(0) },
+      { who: 'it', text: 'Three pieces: a maths worksheet tomorrow, a history essay on Thursday and a science quiz on Friday. Want me to plan tonight around them?', time: t(0) },
+      { who: 'me', text: 'Yes. And find the best price for noise-cancelling headphones.', time: t(1) },
+      { who: 'it', text: 'Planned: maths first, then 30 minutes on the essay. I’m comparing four shops in my own browser now. You can watch it in my computer window.', time: t(1) },
+      { who: 'me', text: 'Email Jamie the best deal.', time: t(3) },
+      { who: 'it', text: 'Found it: Shop Two at £122.99 with delivery. I drafted the email to Jamie. Needs your OK before I send it.', time: t(7) }
+    ];
+  }
+  return { clock: clock, sampleChat: sampleChat, DOWNLOAD: DOWNLOAD, BANNER: BANNER };
+})();
+/*bcd-logic-end*/
 (function(){
   var root = document.getElementById('bca'); if (!root) return;
   var main = root.querySelector('.bca-main'), rail = root.querySelector('.bca-rail');
@@ -1312,7 +1336,7 @@
   function el(h){ var d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; }
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   function mmss(s){ return pad(Math.floor(s / 60)) + ':' + pad(s % 60); }
-  function clock(d){ d = d || new Date(); var h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + pad(m) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+  var clock = BCD.clock;
   var store = { get: function(k){ try { return JSON.parse(localStorage.getItem('bcd-' + k)); } catch (e) { return null; } }, set: function(k, v){ try { localStorage.setItem('bcd-' + k, JSON.stringify(v)); } catch (e) {} } };
   var NOTE = '<p class="bca-fine" style="margin:-6px 0 12px">Preview: this is a simulation to show how it works. The Bot Chat app does it for real, on your own PC.</p>';
 
@@ -1458,6 +1482,23 @@
     b.insertAdjacentElement('afterend', el('<span class="bd-rl">' + lab.replace('Bot gallery', 'Gallery').replace('Add a Bot', 'Add') + '</span>'));
   });
   var top = $('.bca-tr'); if (top) { var cb = el('<button class="bca-pill" type="button">Computer</button>'); cb.onclick = function(){ showPanel(comp); render(); }; top.insertBefore(cb, top.firstChild); }
+
+  /* ---- a notice that this is a demo, and a way to get the real thing ---- */
+  chipHost.insertBefore(el('<div class="bd-banner"><span>' + BCD.BANNER + '</span><a href="' + BCD.DOWNLOAD + '" target="_blank" rel="noopener">Get Bot Chat (free)</a></div>'), chipHost.firstChild);
+
+  /* ---- a sample conversation, so the first screen isn't empty ---- */
+  var msgs = $('.bca-msgs');
+  function esc(t){ return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function sample(){
+    if (!msgs || msgs.querySelector('.bd-sample') || !msgs.querySelector('.bca-hello') || !/Choose your Bots/.test(msgs.textContent)) return;
+    var chat = BCD.sampleChat(new Date(Date.now() - 9 * 60000)), html = '<div class="bd-sample"><div class="bca-time">Today ' + chat[0].time + '</div>';
+    chat.forEach(function(m){ html += '<div class="bca-row ' + m.who + '"><div class="bca-b">' + esc(m.text) + '</div></div>' + (m.who === 'it' ? '<div class="bca-time" style="margin:0 0 8px">' + m.time + '</div>' : ''); });
+    html += '<p class="bca-fine">Demo conversation. <button type="button" class="bca-pill" data-bd-gallery>Choose your Bots</button></p></div>';
+    msgs.querySelector('.bca-hello').style.display = 'none';
+    msgs.insertBefore(el(html), msgs.firstChild);
+    msgs.querySelector('[data-bd-gallery]').onclick = function(){ var g = msgs.querySelector('[data-open-gallery]'); if (g) g.click(); };
+  }
+  if (msgs) { new MutationObserver(sample).observe(msgs, { childList: true }); sample(); }
 
   /* ---- first screen: a Bot already working, for a visitor with no Bots yet ---- */
   var shown = false;
