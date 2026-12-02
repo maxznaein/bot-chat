@@ -290,6 +290,24 @@ What's due (from Firefly a few minutes ago; today is {}). \"Tomorrow\" is the ne
     )
 }
 
+/// "this week" or "next week" in what a Bot asked for: the Monday to Sunday that week, from `today`.
+/// "This week" starts today (anything overdue is added separately); "next week" starts next Monday.
+pub fn week_asked(arg: &str, today: chrono::NaiveDate) -> Option<(chrono::NaiveDate, chrono::NaiveDate, bool)> {
+    use chrono::Datelike;
+    let a = arg.to_ascii_lowercase();
+    if !a.contains("week") {
+        return None;
+    }
+    let to_sunday = 6 - today.weekday().num_days_from_monday() as i64;
+    let this_end = today + chrono::Duration::days(to_sunday);
+    if a.contains("next") {
+        let start = this_end + chrono::Duration::days(1);
+        Some((start, start + chrono::Duration::days(6), true))
+    } else {
+        Some((today, this_end, false))
+    }
+}
+
 /// The homework list for a Bot (what's to do, done, or everything).
 pub fn homework(arg: &str) -> Result<String, String> {
     let s = load();
@@ -307,6 +325,25 @@ pub fn homework(arg: &str) -> Result<String, String> {
     };
     if items.is_empty() {
         return Ok(format!("Firefly homework ({which}): none. Today is {today}."));
+    }
+    // "This week" / "next week": only what falls in that Monday to Sunday (overdue too, for this week), worked out here so a Bot never has to.
+    if let Some((from, to, next)) = chrono::NaiveDate::parse_from_str(&today, "%Y-%m-%d").ok().and_then(|t| week_asked(arg, t)) {
+        let kept: Vec<String> = items
+            .iter()
+            .filter(|t| {
+                let due = chrono::NaiveDate::parse_from_str(&date(&t["dueDate"]), "%Y-%m-%d").ok();
+                let done = t["isDone"].as_bool().unwrap_or(false);
+                due.is_some_and(|d| (d >= from && d <= to) || (!next && !done && d < from))
+            })
+            .map(|t| task_line(t, &today))
+            .collect();
+        let when = if next { "next week" } else { "this week" };
+        let label = format!("{} to {}", from.format("%a %-d %b"), to.format("%a %-d %b"));
+        return Ok(if kept.is_empty() {
+            format!("Firefly homework due {when} ({label}): none. Today is {today}.")
+        } else {
+            format!("Firefly homework due {when} ({label}{}), today is {today}:\n{}", if next { "" } else { "; overdue ones are included" }, kept.join("\n"))
+        });
     }
     let lines: Vec<String> = items.iter().map(|t| task_line(t, &today)).collect();
     Ok(format!("Firefly homework ({which}), today is {today}:\n{}", lines.join("\n")))
@@ -851,7 +888,7 @@ pub fn strip(text: &str) -> String {
 /// What a Bot is told when Firefly is connected.
 pub fn prompt() -> &'static str {
     "Firefly: the person's school site is connected to you, signed in as them. You CAN open its pages and read its files yourself: never tell them you can't open Firefly, can't see resources, or that they should copy text in for you. When they ask about homework, lessons or school resources, look instead of guessing: reply with only one line and nothing else, one of:\n\
-[[homework: todo]] for homework not done yet (with due dates; overdue ones are marked), [[homework: done]] for finished homework, [[homework: all]] for everything\n\
+[[homework: todo]] for homework not done yet (with due dates; overdue ones are marked), [[homework: done]] for finished homework, [[homework: all]] for everything, [[homework: this week]] for what is due from today to Sunday plus anything overdue (or [[homework: next week]]); use these for what is due this week and never work out the week yourself\n\
 [[homework-read: <id>]] to read one piece of homework in full (what to do, attachments) from a list you were given\n\
 [[timetable: today]] (or tomorrow, week, or a date like 2026-11-20) for their lessons: times, subjects, rooms, teachers\n\
 [[firefly-page: /browse-resources]] opens a Firefly page: its words, the pages it leads to, and its files. /browse-resources lists every subject; a subject is usually /its-name (like /chemistry, /maths, /english), and you can open any path or school Firefly link you're given or find on a page.\n\
@@ -953,6 +990,29 @@ pub fn sign_in(host: &str) -> Result<Saved, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reads the real Firefly with the saved sign-in (no AI, nothing changed): `cargo test live_this_week -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_this_week() {
+        for arg in ["this week", "next week"] {
+            println!("== {arg}: {:?}", homework(arg));
+        }
+    }
+
+    #[test]
+    fn this_week_and_next_week_are_worked_out_exactly() {
+        let d = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        // Wednesday 2 December 2026: this week runs to Sunday 6th, next week is the 7th to the 13th.
+        assert_eq!(week_asked("this week", d("2026-12-02")), Some((d("2026-12-02"), d("2026-12-06"), false)));
+        assert_eq!(week_asked("Next Week", d("2026-12-02")), Some((d("2026-12-07"), d("2026-12-13"), true)));
+        // A Sunday is the last day of its own week; a Monday has the whole week ahead.
+        assert_eq!(week_asked("week", d("2026-12-06")), Some((d("2026-12-06"), d("2026-12-06"), false)));
+        assert_eq!(week_asked("week", d("2026-11-30")), Some((d("2026-11-30"), d("2026-12-06"), false)));
+        // Anything else keeps working as before.
+        assert_eq!(week_asked("todo", d("2026-12-02")), None);
+        assert_eq!(status_for("this week"), "Todo");
+    }
 
     const SCHOOL: &str = "hillside.fireflycloud.net";
 

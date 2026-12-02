@@ -406,7 +406,7 @@ pub const CATALOGUE: &[(&str, &str, &str, bool)] = &[
     ("Design and websites", "WordPress", "https://public-api.wordpress.com/wpcom/v2/mcp/v1", true),
     ("Design and websites", "Excalidraw", "https://mcp.excalidraw.com/mcp", false),
     ("Calls and messages", "Quo", "https://mcp.quo.com/mcp", true),
-    ("Design and websites", "Slides.com", "https://slides.com/mcp", true),
+    ("Design and websites", "Slides.com", "https://mcp.slides.com/", true),
     ("Design and websites", "Lucid", "https://mcp.lucid.app/mcp", true),
     ("Design and websites", "Higgsfield", "https://mcp.higgsfield.ai/mcp", true),
     ("Design and websites", "Superdesign", "https://mcp.superdesign.dev/mcp", true),

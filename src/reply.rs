@@ -644,7 +644,7 @@ fn call_tools(account: &Account) -> String {
     // word, and the long typed-chat instructions added three seconds to "Hey Max".
     let mut s = String::from("Things you can look up or set on this call, by writing one of these lines after your spoken words (the line is never read out):\n[[weather: <town>]] the forecast for the week\n[[web: <what to search for>]] anything recent or local: news, sport, prices, opening times\n[[remind: <when> | <what to do then, as an instruction to yourself>]] a reminder or routine; <when> is like 20:00, tomorrow 07:30, 2026-11-20 16:00, daily 07:00, weekdays 07:00 or friday 18:00");
     if account.firefly_on {
-        s.push_str("\n[[homework: todo]] their school homework not done yet, with due dates ([[homework: done]] for finished)\n[[timetable: today]] their lessons (or tomorrow, week)");
+        s.push_str("\n[[homework: todo]] their school homework not done yet, with due dates ([[homework: this week]] for what is due this week, [[homework: done]] for finished)\n[[timetable: today]] their lessons (or tomorrow, week)");
     }
     if account.gmail_on {
         s.push_str("\n[[gmail: <search words>]] their emails (like is:unread or newer_than:2d)\n[[calendar: <days ahead>]] their calendar");
