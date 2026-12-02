@@ -225,7 +225,10 @@ fn transcript(app: &mut BotApp, ui: &mut Ui, rect: Rect, col: &Column, bottom_pa
         app.answer_choice(ui, &choice);
     }
     if let Some(path) = open_file {
-        open_with_system(&path);
+        // A PDF opens in Bot Chat's own viewer; anything else with the program Windows uses for it.
+        if !crate::pdfview::open(&path) {
+            open_with_system(&path);
+        }
     }
     let chat_id = app.data.current_chat;
     if let Some((i, good)) = rate {

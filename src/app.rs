@@ -3863,6 +3863,9 @@ impl eframe::App for BotApp {
         // First run: the welcome (your name, email and which AI your Bots use).
         if self.frames == 2 && ((self.persist && !self.account.signed_in()) || std::env::var_os("BOTCHAT_WELCOME").is_some()) {
             self.sign_in = Some(SignInDraft { welcome: true, name: self.data.settings.account_name.clone(), ..Default::default() });
+        } else if self.frames == 3 && std::env::var_os("BOTCHAT_PDF").is_some() {
+            // For checking the PDF viewer by hand: BOTCHAT_PDF=C:\pathile.pdf
+            let _ = crate::pdfview::open(&std::env::var("BOTCHAT_PDF").unwrap_or_default());
         } else if self.frames == 2 && ((self.persist && self.account.api_key.trim().is_empty() && !self.account.is_local()) || std::env::var_os("BOTCHAT_KEY").is_some()) {
             self.key_prompt.get_or_insert_with(Default::default);
         }
@@ -4006,6 +4009,7 @@ impl eframe::App for BotApp {
         crate::connect::show(self, ui, full);
         overlays::dialogs(self, ui);
         crate::settings_view::invite_dialog(self, ui);
+        crate::pdfview::show(self, ui, full);
         overlays::control_frame(self, ui, full);
         overlays::computer_view(self, ui, full);
         overlays::drop_hint(self, ui, full);

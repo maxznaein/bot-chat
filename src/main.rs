@@ -6,6 +6,7 @@
 
 mod app;
 mod outlook;
+mod pdfview;
 mod mcp;
 mod mcp_auth;
 mod chromeaddon;

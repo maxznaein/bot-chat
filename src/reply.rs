@@ -324,6 +324,12 @@ fn is_video_name(name: &str) -> bool {
 }
 
 /// A picture as a Claude image block (shrunk and re-encoded as PNG).
+/// A PDF for Claude to read (it takes PDFs as they are). Up to 10 MB; bigger ones are left out.
+fn pdf_block(path: &str) -> Option<Value> {
+    let bytes = std::fs::read(path).ok().filter(|b| b.len() <= 10_000_000)?;
+    Some(json!({ "type": "document", "source": { "type": "base64", "media_type": "application/pdf", "data": crate::control::b64(&bytes) } }))
+}
+
 fn image_block(path: &str) -> Option<Value> {
     let img = image::open(path).ok()?;
     let img = if img.width().max(img.height()) > IMAGE_EDGE { img.resize(IMAGE_EDGE, IMAGE_EDGE, image::imageops::FilterType::Triangle) } else { img };
@@ -489,6 +495,10 @@ fn body(persona: &Persona, history: &[Message], account: &Account, spoken: bool,
         let mut blocks = Vec::new();
         if role == "user" && i + IMAGE_MESSAGES >= n {
             blocks.extend(m.attachments.iter().filter(|a| a.image).filter_map(|a| image_block(&a.path)));
+            // Anthropic's own service reads PDFs directly; other services only get the file's name.
+            if account.endpoint.contains("anthropic.com") {
+                blocks.extend(m.attachments.iter().filter(|a| crate::pdfview::is_pdf(&a.path)).filter_map(|a| pdf_block(&a.path)));
+            }
         }
         let text = content_of(m);
         if !text.trim().is_empty() {
