@@ -122,7 +122,7 @@
       [300,  '<p class="ap-msg ap-bot">Morning! Notes from your 10:00 call are ready: 3 decisions and 4 next steps. You like short lists, so I kept it tight.</p>'],
       [1700, '<p class="ap-msg ap-me" style="background:' + meColor + '">nice, can you get the price list to Jamie?</p>'],
       [2500, '<span class="bc-work">' + faceHtml + ' Working on it</span>'],
-      [4300, '<p class="ap-msg ap-bot">Done. I drafted the email and attached the new price list.</p><p class="bc-done"><span>&#10003;</span>Price list v2 attached<br><span>&#10003;</span>Short and friendly, like your last emails</p>'],
+      [4300, '<p class="ap-msg ap-bot">Done. I drafted the email and attached the new price list.</p><p class="bc-done"><span>&#10003;</span> Price list v2 attached<br><span>&#10003;</span> Short and friendly, like your last emails</p>'],
       [5600, '<div class="bc-ok"><small>Needs your OK</small><b>Email to Jamie: New price list</b><i>1 file &middot; drafted in your tone</i><div class="bc-btns"><span>Send it</span><span>Review first</span></div></div>'],
       [7800, 'TYPE:send it, and remind me on Friday'],
       [9600, '<p class="ap-msg ap-me" style="background:' + meColor + '">send it, and remind me on Friday</p>'],
@@ -518,7 +518,7 @@
       var z = ease(t, 11300, 11800);
       return cam(lerp(.6, 1, z), 0, 0, '<div class="bcf-pill" style="background:' + orange + '">' + typed('good catch, yes', t, 11350, 45) + '</div>');
     }},
-    {title:'Your team loves it', bg:'white', len:9000, cursor:function(t){
+    {title:'Your Bots remember you', bg:'white', len:9000, cursor:function(t){
       if (t < 2600 || t > 6200) return null;
       return [lerp(70, 47.5, ease(t, 2800, 3800)), lerp(90, 78, ease(t, 2800, 3800)), t > 4000 && t < 4300, 'hand'];
     }, draw:function(t){
