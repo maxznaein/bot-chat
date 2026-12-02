@@ -270,11 +270,26 @@ pub fn homework_brief() -> String {
     if stale && !c.2 {
         c.2 = true;
         std::thread::spawn(|| {
-            let text = homework("todo").unwrap_or_default();
+            // A failed look-up isn't kept: the next call tries again (an empty note would otherwise last 10 minutes).
+            let found = homework("todo").ok().filter(|t| !t.is_empty());
             if let Ok(mut c) = CACHE.lock() {
-                *c = (Some(std::time::Instant::now()), text, false);
+                *c = (found.as_ref().map(|_| std::time::Instant::now()), found.unwrap_or_default(), false);
             }
         });
+    }
+    // The first call (or one after a gap) waits a few seconds for it, so the Bot already knows when it picks up.
+    if c.1.is_empty() && c.2 {
+        drop(c);
+        for _ in 0..30 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if CACHE.lock().map(|c| !c.2).unwrap_or(true) {
+                break;
+            }
+        }
+        c = match CACHE.lock() {
+            Ok(c) => c,
+            Err(_) => return String::new(),
+        };
     }
     if c.1.is_empty() {
         return String::new();
@@ -283,7 +298,7 @@ pub fn homework_brief() -> String {
     format!(
         "
 
-What's due (from Firefly a few minutes ago; today is {}). \"Tomorrow\" is the next date, so work it out from the dates. You can answer from this straight away; use look_up if they ask about something not here or you need it fresh:
+What's due (from Firefly a few minutes ago; today is {}). \"Tomorrow\" is the next date, so work it out from the dates. Answer homework questions from this straight away, in two or three sentences. Don't start a job or ask a teammate for homework; use look_up only for something not here:
 {}",
         now.format("%A %d %B %Y"),
         c.1.chars().take(2500).collect::<String>()

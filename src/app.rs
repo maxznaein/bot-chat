@@ -4005,6 +4005,7 @@ impl eframe::App for BotApp {
         search::show(self, ui, full);
         crate::connect::show(self, ui, full);
         overlays::dialogs(self, ui);
+        crate::settings_view::invite_dialog(self, ui);
         overlays::control_frame(self, ui, full);
         overlays::computer_view(self, ui, full);
         overlays::drop_hint(self, ui, full);

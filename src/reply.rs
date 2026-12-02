@@ -871,7 +871,7 @@ pub fn look_up_tool() -> Value {
 }
 
 /// What a Bot is told on a real-time call about looking things up.
-pub const LOOK_UP_REALTIME: &str = "\n\nYou can look things up while you talk. When the person asks about the weather, anything recent or local (news, sport, prices, opening times), their homework or school timetable, their email or calendar, or asks you to remind them of something, say in a few words what you're doing, such as \"Looking at tomorrow's homework\", then use the look_up tool with the whole question. When the answer comes back, tell them in two or three natural sentences. Never say you can't check these things.";
+pub const LOOK_UP_REALTIME: &str = "\n\nYou can look things up while you talk. When the person asks about the weather, anything recent or local (news, sport, prices, opening times), their homework or school timetable, their email or calendar, or asks you to remind them of something, say in a few words what you're doing, such as \"Looking at tomorrow's homework\", then use the look_up tool with the whole question (never ask_team or start a job for these: a job is too slow for a call). When the answer comes back, tell them in two or three natural sentences. Never say you can't check these things.";
 
 /// A call on this PC, live: the answer streams in and each sentence is read
 /// aloud as soon as it's written, while the rest is still arriving. Returns

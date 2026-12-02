@@ -281,6 +281,10 @@ fn account_menu(app: &mut BotApp, ui: &mut Ui) {
     if resp.clicked() {
         app.open_settings(ui, SettingsTab::Usage, Some("Weekly usage"));
     }
+    if menu_row(ui, Icon::PersonPlus, "Invite a teammate") {
+        app.menu = Menu::None;
+        ui.ctx().data_mut(|d| d.insert_temp(Id::new("invite-open"), true));
+    }
     if menu_row(ui, Icon::Phone, "Get Bot Chat for mobile") {
         app.menu = Menu::None;
         app.notify_inline(ui, "Bot Chat for phones isn't available yet.", None);

@@ -111,6 +111,15 @@ pub fn show(app: &mut BotApp, ui: &mut Ui) {
                 }
                 y += 34.0;
             }
+            // Invite a teammate: opens the little invite form (see `invite_dialog`).
+            let invite = Rect::from_min_size(pos2(tabs.left() + 12.0, tabs.bottom() - 52.0), vec2(TABS_W - 24.0, 38.0));
+            let iresp = ui.interact(invite, ui.scope_id().with("invite-teammate"), Sense::click());
+            ui.painter().rect_filled(invite, CornerRadius::same(19), widgets::hover_fill(ui, &iresp));
+            ui.painter().rect_stroke(invite, CornerRadius::same(19), Stroke::new(1.0, pal.border_soft), egui::StrokeKind::Inside);
+            widgets::text_left(ui.painter(), pos2(invite.left() + 18.0, invite.center().y), "Invite a teammate", ui_font(), pal.text);
+            if iresp.clicked() {
+                ui.data_mut(|d| d.insert_temp(Id::new("invite-open"), true));
+            }
             if widgets::icon_button(ui, pos2(rect.right() - 27.0, rect.top() + 27.0), Icon::Close, "", "settings-x").clicked() {
                 close = true;
             }
@@ -132,7 +141,8 @@ pub fn show(app: &mut BotApp, ui: &mut Ui) {
                 ui.add_space(16.0);
             });
         });
-    let busy = app.confirm.is_some() || app.sign_in.is_some() || app.import_memory.is_some() || app.vault_draft.is_some();
+    let inviting: bool = ui.data(|d| d.get_temp(Id::new("invite-open"))).unwrap_or(false);
+    let busy = inviting || app.confirm.is_some() || app.sign_in.is_some() || app.import_memory.is_some() || app.vault_draft.is_some();
     if modal.should_close() && !busy {
         close = true;
     }
@@ -140,6 +150,93 @@ pub fn show(app: &mut BotApp, ui: &mut Ui) {
         app.settings = None;
         app.save();
     }
+}
+
+/// The email addresses in what was typed (split on commas, spaces and new lines; only real-looking ones).
+pub fn invite_addresses(typed: &str) -> Vec<String> {
+    typed
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .map(str::trim)
+        .filter(|a| a.len() <= 120 && a.matches('@').count() == 1 && !a.starts_with('@') && !a.ends_with('@') && a.split('@').nth(1).is_some_and(|d| d.contains('.') && !d.ends_with('.')))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The link that opens the person's own email app with the invite written (they press Send there).
+pub fn invite_mailto(team: &str, addresses: &[String]) -> String {
+    let team = team.trim();
+    let team = if team.is_empty() { "my team" } else { team };
+    let body = format!("Hi! I'd like you to join {team} on Bot Chat, a free app with a team of AI Bots.
+
+Get it here: https://github.com/maxznaein/bot-chat/releases/latest
+
+There's nothing to pay.");
+    format!("mailto:{}?subject={}&body={}", addresses.join(","), crate::google::pct("Join my team on Bot Chat"), crate::google::pct(&body))
+}
+
+/// The invite form: a team name and the emails to invite. Bot Chat has no seats or bills (it's free), and it
+/// sends nothing itself: Send invite opens the person's own email app with the invite ready for them to send.
+pub fn invite_dialog(app: &mut BotApp, ui: &mut Ui) {
+    let open_id = Id::new("invite-open");
+    if !ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false) {
+        return;
+    }
+    let (team_id, mail_id, note_id) = (Id::new("invite-team"), Id::new("invite-emails"), Id::new("invite-note"));
+    let mut team: String = ui.data(|d| d.get_temp(team_id)).unwrap_or_else(|| {
+        let n = app.data.settings.account_name.trim();
+        if n.is_empty() { "My team".to_string() } else { format!("{n}'s team") }
+    });
+    let mut emails: String = ui.data(|d| d.get_temp(mail_id)).unwrap_or_default();
+    let note: String = ui.data(|d| d.get_temp(note_id)).unwrap_or_default();
+    let pal = p();
+    let (mut send, mut close) = (false, false);
+    let modal = egui::Modal::new(Id::new("invite-window")).show(ui.ctx(), |ui| {
+        ui.set_width(400.0);
+        ui.label(egui::RichText::new("Invite teammates").font(egui::FontId::proportional(17.0)).color(pal.text));
+        ui.label(egui::RichText::new("Bot Chat is free, so there are no seats or bills. Send invite opens your email app with the invitation written, ready for you to send.").font(small_font()).color(pal.text3));
+        ui.add_space(10.0);
+        ui.label(egui::RichText::new("Team name").font(small_font()).color(pal.text));
+        ui.add(egui::TextEdit::singleline(&mut team).desired_width(f32::INFINITY));
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new("Emails").font(small_font()).color(pal.text));
+        ui.add(egui::TextEdit::multiline(&mut emails).hint_text("Add email...").desired_rows(3).desired_width(f32::INFINITY));
+        if !note.is_empty() {
+            ui.label(egui::RichText::new(&note).font(small_font()).color(pal.text3));
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if ui.add(egui::Button::new(egui::RichText::new("Send invite").color(pal.chrome)).fill(pal.text).corner_radius(CornerRadius::same(14)).min_size(vec2(110.0, 30.0))).clicked() {
+                send = true;
+            }
+            if ui.add(egui::Button::new("Cancel").corner_radius(CornerRadius::same(14)).min_size(vec2(80.0, 30.0))).clicked() {
+                close = true;
+            }
+        });
+    });
+    let mut note = String::new();
+    if send {
+        let to = invite_addresses(&emails);
+        if to.is_empty() {
+            note = "Add at least one email address.".into();
+        } else {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(invite_mailto(&team, &to)));
+            close = true;
+        }
+    }
+    if modal.should_close() {
+        close = true;
+    }
+    ui.data_mut(|d| {
+        if close {
+            d.remove::<bool>(open_id);
+            d.remove::<String>(mail_id);
+            d.remove::<String>(note_id);
+        } else {
+            d.insert_temp(team_id, team);
+            d.insert_temp(mail_id, emails);
+            d.insert_temp(note_id, note);
+        }
+    });
 }
 
 fn group_label(ui: &mut Ui, text: &str) {
@@ -1853,5 +1950,17 @@ mod gmail_tests {
         assert!(gmail_needs_id("").contains("Connect needs a Client ID first"));
         assert!(gmail_needs_id("   ").contains("Notepad"));
         assert!(gmail_needs_id("hello").contains("doesn't look like a Google Client ID"));
+    }
+}
+
+#[cfg(test)]
+mod invite_tests {
+    use super::*;
+    #[test]
+    fn an_invite_goes_to_real_looking_addresses_only() {
+        assert_eq!(invite_addresses("a@b.com, c@d.org
+nope, @x.com y@z"), vec!["a@b.com", "c@d.org"]);
+        let m = invite_mailto("Max's team", &["a@b.com".to_string()]);
+        assert!(m.starts_with("mailto:a@b.com?subject=") && m.contains("Max%27s%20team") && m.contains("releases%2Flatest"));
     }
 }

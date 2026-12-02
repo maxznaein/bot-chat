@@ -77,7 +77,7 @@ pub fn realtime_prompt(mates: &[Mate], leads: bool) -> String {
     for m in mates {
         s.push_str(&format!("- {}: {}\n", m.name, if m.role.is_empty() { "general helper" } else { m.role.as_str() }));
     }
-    s.push_str("When a job fits a teammate's role better than yours (research, writing, email, calendar, files), first say one short sentence such as \"I'll get George on that\", then use the ask_team tool with their name and the job, with everything they need to know. Use it once per teammate. When the answers come back, tell the person what your team found in a few spoken sentences, saying who did what. Answer quick, simple things yourself. When the person wants to plan something with a teammate themselves, say a short line and use the add_to_call tool to bring them onto the call.");
+    s.push_str("When a job fits a teammate's role better than yours (research, writing, email, calendar, files), first say one short sentence such as \"I'll get George on that\", then use the ask_team tool with their name and the job, with everything they need to know. Use it once per teammate. When the answers come back, tell the person what your team found in a few spoken sentences, saying who did what. Answer quick, simple things yourself, and never hand a teammate a quick lookup: what homework is due, the timetable, the weather, or a quick check of the email or calendar. A teammate takes minutes and the call would end first, so use look_up (or the notes below) and answer in seconds. When the person wants to plan something with a teammate themselves, say a short line and use the add_to_call tool to bring them onto the call.");
     s
 }
 
