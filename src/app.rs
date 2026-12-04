@@ -15,6 +15,8 @@ use std::time::Duration;
 const SCREENSHOT_AFTER_FRAMES: u32 = 120;
 const NOTICE_SECONDS: f64 = 5.0;
 const ROUTINE_CHECK_SECONDS: f64 = 20.0;
+/// How often a routine's watch looks at what it watches.
+const WATCH_SECONDS: f64 = 600.0;
 static PROF_CHAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PROF_SIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const LAYOUT_SAVE_SECONDS: f64 = 2.0;
@@ -392,6 +394,9 @@ pub struct BotApp {
     memo_jobs: HashMap<String, (u64, String)>,
     notifier: Option<Helper>,
     routine_jobs: Vec<(u64, Receiver<Result<String, String>>)>,
+    /// Watches looking right now (routine id), and when each last looked.
+    watch_jobs: Vec<(u64, Receiver<Result<String, String>>)>,
+    watch_checked: std::collections::HashMap<u64, f64>,
     /// Calls with Bots brought onto them, by chat.
     groups: std::collections::HashMap<u64, crate::group::Group>,
     /// Plans Bots left a call to carry out.
@@ -572,6 +577,8 @@ impl BotApp {
             memo_jobs: HashMap::new(),
             notifier: None,
             routine_jobs: Vec::new(),
+            watch_jobs: Vec::new(),
+            watch_checked: Default::default(),
             groups: std::collections::HashMap::new(),
             plan_jobs: Vec::new(),
             meeting: None,
@@ -2909,6 +2916,39 @@ impl BotApp {
             return;
         }
         self.last_routine_check = now;
+        // Watches: what they watch is looked at in code (no AI) every 10 minutes; a Bot runs only when something is new.
+        for (id, rx) in std::mem::take(&mut self.watch_jobs) {
+            match rx.try_recv() {
+                Ok(Ok(text)) => {
+                    let Some(r) = self.data.routines.iter_mut().find(|r| r.id == id) else { continue };
+                    let (seen, new) = routines::changes(&r.last_run, &text);
+                    r.last_run = seen;
+                    let r = r.clone();
+                    if !new.is_empty() {
+                        reply_log(&format!("watch {id}: {} new line(s) ({})", new.len(), routines::schedule_text(&r)));
+                        self.run_routine(ui, &r, routines::changed_message(&r, &new));
+                    }
+                    self.save();
+                }
+                Ok(Err(e)) => reply_log(&format!("watch {id}: couldn't look ({e})")),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.watch_jobs.push((id, rx)),
+                Err(_) => {}
+            }
+        }
+        for r in self.data.routines.iter().filter(|r| r.enabled) {
+            let model::Repeat::Watch(spec) = &r.repeat else { continue };
+            if self.watch_jobs.iter().any(|(id, _)| *id == r.id) || self.watch_checked.get(&r.id).is_some_and(|t| now - t < WATCH_SECONDS) {
+                continue;
+            }
+            self.watch_checked.insert(r.id, now);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (spec, ctx) = (spec.clone(), ui.ctx().clone());
+            std::thread::spawn(move || {
+                let _ = tx.send(routines::look(&spec));
+                ctx.request_repaint();
+            });
+            self.watch_jobs.push((r.id, rx));
+        }
         let fired = routines::due(&mut self.data.routines, routines::now_local());
         // A one-off reminder that has now run is finished with: it leaves the list.
         if fired.iter().any(|r| matches!(r.repeat, model::Repeat::Once(_))) {
@@ -2916,22 +2956,27 @@ impl BotApp {
             self.phone_published = f64::NEG_INFINITY;
         }
         for r in fired {
-            let chat_id = match self.data.chats.iter().find(|c| c.bot_id == r.bot_id) {
-                Some(c) => c.id,
-                None => {
-                    let current = self.data.current_chat;
-                    let id = self.data.new_chat(r.bot_id);
-                    self.data.current_chat = current;
-                    id
-                }
-            };
-            let mut history = self.data.chat(chat_id).map(|c| c.messages.clone()).unwrap_or_default();
-            history.push(model::msg(Sender::User, &format!("(Scheduled routine: {}) {}", routines::schedule_text(&r), r.what)));
-            // On the AI that Bot runs on (Claude, ChatGPT or Gemini), as its chats are.
-            let rx = reply::ask(self.persona(r.bot_id), history, &self.account_for(r.bot_id), false, ui.ctx().clone());
-            self.routine_jobs.push((chat_id, rx));
+            self.run_routine(ui, &r, format!("(Scheduled routine: {}) {}", routines::schedule_text(&r), r.what));
         }
         self.save();
+    }
+
+    /// Asks a routine's Bot to do its job now (`said` is what it's told), in that Bot's chat.
+    fn run_routine(&mut self, ui: &Ui, r: &Routine, said: String) {
+        let chat_id = match self.data.chats.iter().find(|c| c.bot_id == r.bot_id) {
+            Some(c) => c.id,
+            None => {
+                let current = self.data.current_chat;
+                let id = self.data.new_chat(r.bot_id);
+                self.data.current_chat = current;
+                id
+            }
+        };
+        let mut history = self.data.chat(chat_id).map(|c| c.messages.clone()).unwrap_or_default();
+        history.push(model::msg(Sender::User, &said));
+        // On the AI that Bot runs on (Claude, ChatGPT or Gemini), as its chats are.
+        let rx = reply::ask(self.persona(r.bot_id), history, &self.account_for(r.bot_id), false, ui.ctx().clone());
+        self.routine_jobs.push((chat_id, rx));
     }
 
     pub fn add_routine(&mut self) {

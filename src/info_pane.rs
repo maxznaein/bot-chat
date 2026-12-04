@@ -221,6 +221,7 @@ fn new_routine_form(app: &mut BotApp, ui: &mut Ui) {
             Repeat::Weekly(_) => "Every week",
             Repeat::Once(_) => "Once",
             Repeat::Hourly => "Every hour",
+            Repeat::Watch(_) => "When something changes",
         };
         ui.horizontal(|ui| {
             widgets::dropdown(ui, "routine-repeat", kind, |ui| {

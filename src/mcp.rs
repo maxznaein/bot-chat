@@ -596,6 +596,15 @@ fn find(servers: &[Server], server: &str, tool: &str) -> Option<(Server, Tool)> 
     Some((s.clone(), t))
 }
 
+/// Calls a tool only if it's switched on and only reads (for routines that watch it).
+pub fn call_read_only(server: &str, tool: &str, args: &Value) -> Result<String, String> {
+    let (s, t) = find(&load(), server, tool).ok_or_else(|| format!("The tool {server}.{tool} isn't available (not added, or switched off)."))?;
+    if !t.read_only {
+        return Err(format!("{server}.{tool} changes things, so it can't be watched."));
+    }
+    call(&s, tool, args)
+}
+
 /// A tool call in the reply that needs the person's OK first.
 pub fn pending(reply: &str) -> Option<Pending> {
     pending_for(reply, &load())

@@ -184,6 +184,9 @@ pub enum Repeat {
     Once(String),
     /// Every hour, at `time`'s minutes.
     Hourly,
+    /// Not on the clock: when something new shows up in what it watches,
+    /// "page <web address>", "email <Gmail search>" or "tool <server.tool> {args}".
+    Watch(String),
 }
 
 /// A plain-English job the Bot does on a schedule while the app is open.
