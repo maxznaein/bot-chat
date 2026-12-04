@@ -1158,6 +1158,7 @@ fn with_all_tools(account: &Account, mut extra: String, add: impl Fn(String, &st
     extra = add(extra, &reminders_note(account));
     extra = add(extra, crate::pictures::prompt());
     extra = add(extra, MEMORY_HOW);
+    extra = add(extra, LEARN_HOW);
     extra = add(extra, WRITE_LIKE_A_PERSON);
     extra = add(extra, EVERY_PART);
     extra = add(extra, REAL_PLANS);
@@ -1492,8 +1493,7 @@ const WRITE_LIKE_A_PERSON: &str = "Writing something to keep (a document, notes,
 /// What every Bot is told about remembering things.
 const MEMORY_HOW: &str = "Memory: you keep a memory of lasting facts about the person, shared by all their Bots; what's in it so far is in what you're told about them. When they tell you, or you find out, something lasting and useful (their name, family, school, year and subjects, teachers, where they live, their devices, what they like, how they want answers, things they're working on), add it at the very end of your reply, each on its own line: [[remember: one short fact]]. Only new facts, in a few plain words each; never passing things (today's weather, a one-off question, what's due this week) and never passwords, codes or other secrets. If they ask you to forget something, end with [[forget: a few words from that fact]]. These lines are saved and never shown. When they ask what you remember about them, tell them what's in your memory (not just this chat). Never mention this mechanism.";
 
-/// What every Bot is told about getting better at its own job (not switched on yet: the Bots' own instructions do this).
-#[allow(dead_code)]
+/// What every Bot is told about getting better at its own job: it writes lessons, they're kept on its own list and given back every time.
 const LEARN_HOW: &str = "Getting better at your job: you keep your own list of lessons about doing your job well for this person, and it's given to you every time as 'What you've learned about doing your job'. Follow every lesson on it. Add to it all the time: whenever they correct you, ask you to redo something a different way ('shorter', 'no, like this', 'that's wrong', 'too long', 'I meant...'), turn down something you offered, or say what they liked; whenever a way of finding or doing something failed and another way worked (which page had it, which search found it, which step was needed first); and whenever you notice what kind of answer they act on. Write each one at the very end of your reply on its own line: [[learned: one short rule for next time, saying when it applies and what to do]]. A lesson is a rule you could follow again ('For quick chemistry questions give the answer first, then one example'), never a one-off fact or what happened today. One or two a reply at most, only new ones, and none when there's nothing new. If a lesson on your list has turned out wrong, replace it by writing the better rule. These lines are saved and never shown; never mention them. Now and then, when you notice a bigger change to how you work that the person should agree to (a default they keep asking for, a new regular job you could take on), suggest it once at the very end: [[suggest: one short change to your instructions, written as an instruction]]. It's shown to them with Update and Not now. Rarely, at most one, and never the same one twice.";
 
 /// A change to its own instructions the Bot suggests (`[[suggest: ...]]`), at most one.
@@ -1856,6 +1856,7 @@ fn claude_answer(persona: &Persona, history: &[Message], account: &Account, tx: 
         asking = with_real_reminders(&asking, account);
         asking = with_more_system(&asking, crate::pictures::prompt());
         asking = with_more_system(&asking, MEMORY_HOW);
+        asking = with_more_system(&asking, LEARN_HOW);
         asking = with_more_system(&asking, WRITE_LIKE_A_PERSON);
         asking = with_more_system(&asking, EVERY_PART);
         asking = with_more_system(&asking, REAL_PLANS);
@@ -2907,6 +2908,15 @@ pub fn wants_voice_memo(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_bot_is_told_to_keep_lessons_about_its_own_job() {
+        let add = |a: String, b: &str| if a.is_empty() { b.to_string() } else { format!("{a}
+
+{b}") };
+        let told = with_all_tools(&Account::default(), String::new(), add);
+        assert!(told.contains("Getting better at your job") && told.contains("[[learned:"));
+    }
 
     #[test]
     fn a_small_model_is_given_homework_and_email_looked_up_for_it() {
