@@ -374,8 +374,43 @@ fn read() -> Vec<Skill> {
             }
         }
     }
+    for s in builtin(&off) {
+        if !out.iter().any(|o| o.name.eq_ignore_ascii_case(&s.name)) {
+            out.push(s);
+        }
+    }
     out.truncate(MAX_SKILLS);
     out
+}
+
+/// Skills that come inside the app, so a new person has some from the first
+/// minute with no download: (name, when to use it, instructions). They're after
+/// the ones on disk, so a skill of the same name the person added wins.
+const BUILTIN: &[(&str, &str, &str)] = &[
+    ("clear-email", "Use when the person wants an email or message written, answered or made shorter or politer.",
+     "Write the message so the reader knows what to do after one read.\n1. If you don't know who it's to, what they want or how formal it should be, ask once, briefly. Otherwise write it.\n2. Put the ask or the main point in the first line.\n3. Keep it to a few short sentences. One idea per paragraph. No filler like \"I hope this finds you well\".\n4. Match the person: friendly for a friend, plain and polite for a boss, teacher or stranger.\n5. End with the exact next step and any date it's needed by.\n6. Give the finished message ready to copy. Offer a shorter or warmer version in one line.\nNever send anything yourself: the person decides."),
+    ("summarise-anything", "Use when the person pastes or points to a long text, article, chat or document and wants the gist.",
+     "Make the summary shorter than the person would have the patience to read.\n1. Start with one sentence: what this is and the main point.\n2. Then 3 to 6 bullets with the facts that matter: names, numbers, dates, decisions.\n3. Add a line starting \"Needs action:\" only if something is being asked of the person.\n4. Keep to what the text says. If something is unclear or missing, say so instead of guessing.\n5. Offer to go deeper on any one part. Don't repeat the whole text back."),
+    ("explain-simply", "Use when the person doesn't understand something and wants it explained plainly, or asks \"explain like I'm new to this\".",
+     "Explain it so a smart beginner gets it the first time.\n1. Say the idea in one everyday sentence, with no jargon.\n2. Give one real-life comparison from something ordinary (cooking, sports, money, school).\n3. Add a tiny concrete example with real numbers or names.\n4. Name any technical word only after the plain explanation, and say what it means.\n5. Finish by asking one quick question to check it landed, or offer to go one level deeper.\nKeep it short. If they say it's still unclear, try a different comparison, not the same words again."),
+    ("study-plan", "Use when the person wants to learn something or prepare for a test, and needs a plan they can stick to.",
+     "Build a plan that fits their real life.\n1. Ask what they want to learn or the test, how much time they have each day, and the date, in one short message. If they've said it, skip asking.\n2. Split the time into days or weeks with one clear goal for each, easiest first.\n3. Every session has three parts: learn something new (short), practise it by doing, and a quick check from memory.\n4. Put a review of earlier material on a regular day, because repeating is what makes it stay.\n5. Leave a spare day each week for catching up.\n6. Show it as a simple list or table, then offer to start day one right now."),
+    ("make-a-decision", "Use when the person is stuck choosing between options and wants help deciding.",
+     "Help them choose without choosing for them.\n1. Ask what the options are and what matters most to them (money, time, feelings, risk). Keep it to two short questions at most.\n2. List each option with its best case, its worst case and what it costs to undo.\n3. Point out anything they said that decides it, or anything they're ignoring.\n4. Give your honest pick with the single main reason, and say what would change your mind.\n5. If it's a big or risky choice, say who is worth asking too.\nBe honest, not flattering. The decision stays theirs."),
+    ("fix-my-writing", "Use when the person wants writing checked or improved: spelling, grammar, clarity, tone or length.",
+     "Make it better without turning it into someone else's voice.\n1. Keep their meaning and style. Fix spelling, grammar and punctuation first.\n2. Then tighten: cut repeated words and padding, split very long sentences.\n3. Give the improved version first, ready to copy.\n4. Under it, list the 3 or so changes that mattered, each in a few words, so they learn from them.\n5. If a sentence is unclear and you can't tell what they meant, ask rather than guess.\nFor school work, improve it but don't write it for them unless they ask."),
+    ("plan-my-week", "Use when the person feels overloaded and wants a plan for the day or week, or help deciding what to do first.",
+     "Turn a pile of things into a calm, doable plan.\n1. Ask them to list everything on their mind, in any order, plus any fixed times (classes, work, appointments).\n2. Sort into: must happen by a date, important but flexible, and can wait or be dropped.\n3. Put the hardest important thing in their best-energy time of day.\n4. Plan only about two thirds of the available time, so surprises fit.\n5. Give a simple day-by-day list with times, and name the one thing that matters most each day.\n6. Offer to remind them or move things around when the week changes."),
+    ("plan-a-trip", "Use when the person is planning a trip, a day out or an event and needs an itinerary or checklist.",
+     "Make a plan they can actually follow.\n1. Ask where, when, how many people, the budget and what they enjoy, in one short message. Skip what they've already said.\n2. Build the plan day by day, grouping places that are close together so there's little travelling.\n3. For each day: morning, afternoon, evening, a rough cost, and one backup if it rains or it's closed.\n4. Add a short checklist of what to book first, what to pack and what to check (documents, opening times, weather).\n5. Say plainly that prices and hours change and should be checked before going.\nNever book or pay for anything yourself: ask first."),
+    ("job-application", "Use when the person is applying for a job, internship or course and needs a CV, resume, cover letter or interview practice.",
+     "Help them show their real strengths honestly.\n1. Ask for the job or course (paste the advert if they have it) and what they've done: school, work, projects, clubs, skills.\n2. For a cover letter: three short paragraphs. Why this role, what they can bring with one concrete example, and a polite close.\n3. For a CV: lead with the strongest items, use action verbs and numbers where true, one page for a first job.\n4. Match the words of the advert where it's honest to do so.\n5. For interview practice: ask one likely question at a time, let them answer, then give one thing that was good and one thing to improve.\nNever invent experience, grades or skills. If they have little, build from school, volunteering and projects."),
+    ("check-before-you-trust", "Use when the person asks whether something is true, a scam or a good deal, or shares a message, link or offer that feels off.",
+     "Help them stay safe and well informed.\n1. Say plainly what you can and can't check from here. Don't pretend to have looked something up if you haven't.\n2. Look for the usual warning signs: pressure to act fast, asking for money, codes or passwords, offers too good to be true, strange links or sender addresses, spelling that's slightly off.\n3. Give a clear verdict: looks safe, looks suspicious, or can't tell, with the reasons in plain words.\n4. Tell them the safe next step: don't click or reply, contact the real company through its official website or number, and use the app's own block or report option.\n5. If money or accounts may already be involved, tell them to contact their bank straight away.\nNever ask them to share passwords or card numbers with you."),
+];
+
+fn builtin(off: &[String]) -> Vec<Skill> {
+    BUILTIN.iter().map(|(n, d, b)| Skill { name: n.to_string(), description: d.to_string(), body: b.to_string(), source: "Bot Chat".into(), on: !off.contains(&n.to_lowercase()) }).collect()
 }
 
 /// What a Bot is told about its skills: each one's name and when to use it,
@@ -527,6 +562,26 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
         forget();
     }
+    #[test]
+    fn the_app_comes_with_ready_made_skills_that_need_no_download() {
+        let all = builtin(&[]);
+        assert!(all.len() >= 8, "a real pack, not one or two");
+        let mut seen = std::collections::HashSet::new();
+        for s in &all {
+            assert_eq!(s.name, folder_name(&s.name), "{} is a plain lowercase-and-dashes name", s.name);
+            assert!(seen.insert(s.name.clone()), "{} appears once", s.name);
+            assert!(s.description.starts_with("Use when"), "{} says when to use it", s.name);
+            assert!(s.body.chars().count() > 200 && s.body.chars().count() <= MAX_BODY, "{} has real instructions", s.name);
+            assert!(s.on && s.source == "Bot Chat");
+        }
+        // Switched off in Settings (off.txt) means off, like any other skill.
+        assert!(!builtin(&[all[0].name.to_lowercase()])[0].on);
+        // They're found with the others, and can be asked for by name.
+        let found = read_now();
+        assert!(found.iter().any(|s| s.name == all[0].name));
+        assert_eq!(named(&format!("/{} hello", all[0].name), &builtin(&[])), Some(all[0].name.clone()));
+    }
+
     #[test]
     fn a_skill_can_be_asked_for_by_name_and_stays_in_use() {
         let sk = |name: &str, on: bool| Skill { name: name.into(), description: "d".into(), body: "Ask one question at a time.".into(), source: "Bot Chat".into(), on };
