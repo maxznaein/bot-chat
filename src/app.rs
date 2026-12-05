@@ -434,6 +434,9 @@ pub struct BotApp {
     routine_jobs: Vec<RoutineJob>,
     /// The last computer job a call asked for: (chat, job, when).
     recent_computer: Option<(u64, String, std::time::Instant)>,
+    /// When the window last had your attention, and when updates are next looked at (egui seconds).
+    last_here: f64,
+    next_update_look: f64,
     /// Watches looking right now (routine id), and when each last looked.
     watch_jobs: Vec<(u64, Receiver<Result<String, String>>)>,
     watch_checked: std::collections::HashMap<u64, f64>,
@@ -618,6 +621,8 @@ impl BotApp {
             notifier: None,
             routine_jobs: Vec::new(),
             recent_computer: None,
+            last_here: 0.0,
+            next_update_look: 0.0,
             watch_jobs: Vec::new(),
             watch_checked: Default::default(),
             groups: std::collections::HashMap::new(),
@@ -2093,6 +2098,43 @@ impl BotApp {
             if let Some(n) = self.notifier.as_mut() {
                 n.send(&format!("NOTE {chat_id}\t{name}\t{start}"));
             }
+        }
+    }
+
+    /// Says what an update did (or why it failed), and switches to a downloaded one while you're away.
+    fn poll_updates(&mut self, ui: &Ui) {
+        if !self.persist || crate::update::BUILD == 0 {
+            return;
+        }
+        let (now, focused) = ui.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
+        if focused || self.last_here <= 0.0 {
+            self.last_here = now;
+        }
+        ui.ctx().request_repaint_after(std::time::Duration::from_secs(20));
+        if now < self.next_update_look {
+            return;
+        }
+        self.next_update_look = now + 15.0;
+        if let Some(said) = crate::update::news() {
+            let Some(bot) = self.data.bots.first().map(|b| b.id) else { return };
+            let Some(chat) = self.data.chats.iter_mut().find(|c| c.bot_id == bot) else { return };
+            chat.messages.push(model::msg(Sender::Bot, &said));
+            chat.unread = true;
+            let chat_id = chat.id;
+            self.save();
+            self.phone_published = f64::NEG_INFINITY;
+            if self.notifier.is_none() {
+                self.notifier = Helper::start("notify", ui.ctx()).ok();
+            }
+            if let Some(n) = self.notifier.as_mut() {
+                n.send(&format!("NOTE {chat_id}\tBot Chat update\t{}", said.chars().take(180).collect::<String>().replace(['\n', '\t'], " ")));
+            }
+        }
+        let ready = crate::update::READY.load(std::sync::atomic::Ordering::SeqCst) > 0;
+        let busy = self.busy() || self.call.is_some() || !self.routine_jobs.is_empty() || self.control.as_ref().is_some_and(|c| c.running()) || !self.draft.trim().is_empty() || !self.draft_files.is_empty();
+        if ready && self.data.settings.auto_updates && crate::update::away_enough(focused, busy, now - self.last_here) {
+            self.save();
+            crate::update::restart(ui.ctx());
         }
     }
 
@@ -3975,6 +4017,7 @@ impl eframe::App for BotApp {
         self.poll_call(ui);
         self.poll_memos(ui);
         self.poll_notifier(ui);
+        self.poll_updates(ui);
         self.poll_devices();
         if self.frames == 2 && self.persist {
             self.start_ai(ui);

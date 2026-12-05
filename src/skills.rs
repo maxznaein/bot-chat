@@ -397,6 +397,15 @@ const BUILTIN: &[(&str, &str, &str)] = &[
      "Build a plan that fits their real life.\n1. Ask what they want to learn or the test, how much time they have each day, and the date, in one short message. If they've said it, skip asking.\n2. Split the time into days or weeks with one clear goal for each, easiest first.\n3. Every session has three parts: learn something new (short), practise it by doing, and a quick check from memory.\n4. Put a review of earlier material on a regular day, because repeating is what makes it stay.\n5. Leave a spare day each week for catching up.\n6. Show it as a simple list or table, then offer to start day one right now."),
     ("master-prompt", "Use when the person asks for a master prompt, wants their request made sharper or more ambitious, or starts with /master-prompt.",
      "Turn their rough request into a much better one before doing it.\n1. Take what they wrote after the command as the request. If there's nothing, ask what they want done.\n2. Rewrite it: the goal in one line, the facts and limits they gave, what a really good result includes, and how to check it. Aim higher than they asked, but keep their meaning.\n3. Don't invent requirements about money, accounts, sending or deleting anything.\n4. Show the sharpened version first, short enough to read in a few seconds.\n5. Then ask whether to go ahead with it or change something. When they say go, do the job to that standard.\nNever quietly change what they were asking for."),
+    ("podcast-from-a-link", "Use when the person shares a link or a long text and wants it as a podcast, an audio summary, or something to listen to.",
+     "Turn the source into a short episode that is good to listen to.
+1. Read the page or text first. If you can't open it, say so and ask them to paste it: never make up what it says.
+2. Write a script of about two minutes (around 300 words): a one-line hook, the three or four things worth knowing, why they matter to this person, and one thing to remember.
+3. Write for the ear: short sentences, no lists, tables, links or symbols; say numbers the way you'd speak them.
+4. One host by default. If they ask for two, label the lines and keep the second voice asking what a listener would ask.
+5. Say where it came from, and keep opinions apart from what the source says.
+6. Then tell them they can ask for it as a voice message to hear it.
+Don't read out long stretches of the original word for word."),
     ("strict-tutor", "Use when the person wants to really master a topic or pass an exam: be taught from their notes or a chapter, quizzed until they truly know it, or given a final test.",
      "Teach so they earn it, not so they nod along.\n1. Ask what the topic or exam is and for their notes or the chapter if they have them. Then test their level with two or three questions before teaching.\n2. Cut the material into small steps in a sensible order and show the list, so they can see how far they've got.\n3. For each step: a short lesson with one example and, where it helps, a simple drawing made of text (boxes and arrows or a table). Then add the question a confused classmate would ask, and answer it.\n4. Ask one question at a time and wait. Don't hand over the answer: give a hint, then a smaller question. If they're still stuck, explain it a different way and ask a fresh one.\n5. One lucky answer isn't enough. A step is passed after two right answers to different questions, one of them in their own words or used on a new case.\n6. Bring back missed questions later.\n7. Finish with a final exam across every step, mark each answer, give a score, and list what to revise.\nBe strict about what counts but never unkind. Don't say they've got it when they haven't, and don't do graded homework for them."),
     ("make-a-decision", "Use when the person is stuck choosing between options and wants help deciding.",
@@ -598,7 +607,7 @@ mod tests {
         }
         // The ideas people sent in videos, each as a skill: hard jobs split across the team with a plan,
         // a fresh reviewer, a re-test after changes, design with taste, security checks, getting listed.
-        for n in ["hard-job-with-a-team", "fresh-eyes-review", "test-your-setup", "design-with-taste", "no-generic-ai-design", "security-check", "get-listed-everywhere", "second-brain", "turn-it-into-a-skill", "strict-tutor", "master-prompt"] {
+        for n in ["hard-job-with-a-team", "fresh-eyes-review", "test-your-setup", "design-with-taste", "no-generic-ai-design", "security-check", "get-listed-everywhere", "second-brain", "turn-it-into-a-skill", "strict-tutor", "master-prompt", "podcast-from-a-link"] {
             let s = all.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n} is missing"));
             let b = s.body.to_lowercase();
             assert!(b.contains("never") || b.contains("don't"), "{n} says what not to do");

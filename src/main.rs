@@ -138,6 +138,31 @@ pub const CURL: &str = "curl.exe";
 pub const CURL: &str = "curl";
 
 fn main() -> eframe::Result {
+    if std::env::args().any(|a| a == "--after-update") {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+    // The updater runs a downloaded version with this before trusting it.
+    if std::env::args().any(|a| a == "--self-check") {
+        println!("botchat {}", update::BUILD);
+        std::process::exit(0);
+    }
+    // For testing updates without a window: runs the same scheduled checks, prints what the person would be told, and ends.
+    if std::env::args().any(|a| a == "--update-watch") {
+        update::start(true);
+        for _ in 0..600 {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            if let Some(said) = update::news() {
+                println!("{said}");
+                std::process::exit(0);
+            }
+            if update::READY.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                println!("ready: update {}", update::READY.load(std::sync::atomic::Ordering::SeqCst));
+                std::process::exit(0);
+            }
+        }
+        println!("nothing happened");
+        std::process::exit(1);
+    }
     #[cfg(not(any(windows, target_os = "macos")))]
     filestore::install();
     std::panic::set_hook(Box::new(|info| tell_problem(&format!("Bot Chat stopped because of a problem:

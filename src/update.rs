@@ -1,7 +1,9 @@
-//! Keeps a shared copy of Bot Chat up to date by itself. Every few hours it reads a small note on
+//! Keeps a shared copy of Bot Chat up to date by itself. Soon after it opens and every hour it reads a small note on
 //! Google Drive ("botchat-update.json": the newest build number and its signature); if there's a newer
 //! build it downloads it, checks the signature against the key built into this app (so only builds
-//! signed on Max's laptop are ever used), and swaps it in. The new version starts next time Bot Chat opens.
+//! signed on Max's laptop are ever used), checks the new program starts, and swaps it in. Bot Chat switches
+//! to it when you're away (or next time it opens) and says what changed; a failure is reported and the
+//! working version stays.
 //! Builds made without BOTCHAT_BUILD (the ones on Max's own laptop) never update themselves.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -24,7 +26,8 @@ pub static DISMISSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicB
 /// Opens the new version and closes this one.
 pub fn restart(ctx: &egui::Context) {
     if let Ok(exe) = std::env::current_exe() {
-        if std::process::Command::new(exe).spawn().is_ok() {
+        // The new one waits a moment, so this one has let go of the phone's connection.
+        if std::process::Command::new(exe).arg("--after-update").spawn().is_ok() {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -133,54 +136,68 @@ fn download(url: &str, to: &std::path::Path, expect: u64) -> Result<(), String> 
 
 fn check_once() -> Result<Option<u64>, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or("no folder")?.to_path_buf();
     let tmp = std::env::temp_dir();
-    let note = tmp.join(format!("botchat-update-{}.json", std::process::id()));
+    let at = tmp.join(format!("botchat-update-{}.json", std::process::id()));
     PERCENT.store(5, Ordering::SeqCst);
-    download(MANIFEST, &note, 0)?;
-    let text = String::from_utf8_lossy(&std::fs::read(&note).map_err(|e| e.to_string())?).to_string();
-    // The Doc comes back as text (maybe with a byte-order mark and line breaks): the note is the {...} in it.
-    let json = text.find('{').and_then(|a| text.rfind('}').map(|b| &text[a..=b])).ok_or("no update note")?;
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|_| "no update note")?;
-    let _ = std::fs::remove_file(&note);
-    let build = v["build"].as_u64().unwrap_or(0);
-    if build <= BUILD.max(READY.load(Ordering::SeqCst)) {
+    download(&std::env::var("BOTCHAT_UPDATE_NOTE").unwrap_or_else(|_| MANIFEST.into()), &at, 0)?;
+    let text = String::from_utf8_lossy(&std::fs::read(&at).map_err(|e| e.to_string())?).to_string();
+    let _ = std::fs::remove_file(&at);
+    let note = read_note(&text).ok_or("no update note")?;
+    if note.build <= BUILD.max(READY.load(Ordering::SeqCst)) {
         return Ok(None);
     }
-    let sig = v["sig"].as_str().ok_or("unsigned")?.to_string();
-    let gz = tmp.join(format!("botchat-update-{}.gz", std::process::id()));
-    let url = package_url(v["file"].as_str().unwrap_or_default()).ok_or("the update note has no file")?;
+    match install(&exe, &note) {
+        Ok(()) => {
+            remember(note.build, &note.notes, "");
+            PERCENT.store(100, Ordering::SeqCst);
+            READY.store(note.build, Ordering::SeqCst);
+            Ok(Some(note.build))
+        }
+        Err(e) => {
+            remember(note.build, &note.notes, &e);
+            Err(e)
+        }
+    }
+}
+
+/// Downloads, checks and swaps in a newer build. On any error the running version is left as it was.
+fn install(exe: &std::path::Path, note: &Note) -> Result<(), String> {
+    let dir = exe.parent().ok_or("no folder")?.to_path_buf();
+    let gz = std::env::temp_dir().join(format!("botchat-update-{}.gz", std::process::id()));
+    let url = std::env::var("BOTCHAT_UPDATE_PACKAGE").ok().or_else(|| package_url(&note.file)).ok_or("the update note has no file")?;
     // The package is about the size of this program once zipped (roughly 40%), good enough to move the bar.
-    let expect = std::fs::metadata(&exe).map(|m| m.len() * 2 / 5).unwrap_or(0);
+    let expect = std::fs::metadata(exe).map(|m| m.len() * 2 / 5).unwrap_or(0);
     PERCENT.store(10, Ordering::SeqCst);
     download(&url, &gz, expect)?;
     PERCENT.store(93, Ordering::SeqCst);
     let mut new = Vec::new();
-    {
+    let unpacked = std::fs::File::open(&gz).map_err(|e| e.to_string()).and_then(|f| {
         use std::io::Read;
-        let f = std::fs::File::open(&gz).map_err(|e| e.to_string())?;
-        flate2::read::GzDecoder::new(f).read_to_end(&mut new).map_err(|_| "the download was damaged")?;
-    }
+        flate2::read::GzDecoder::new(f).read_to_end(&mut new).map_err(|_| "the download was damaged".to_string())
+    });
     let _ = std::fs::remove_file(&gz);
-    if !signature_ok(build, &new, &sig) {
+    unpacked?;
+    if !signature_ok(note.build, &new, &note.sig) {
         return Err("the new version's signature didn't check out, so it wasn't used".into());
     }
     // A running program can be renamed on Windows (not overwritten): the old one steps aside.
     let staged = dir.join("bot-chat.new.exe");
     let old = dir.join("bot-chat.old.exe");
     std::fs::write(&staged, &new).map_err(|e| e.to_string())?;
+    if !self_check(&staged, note.build) {
+        let _ = std::fs::remove_file(&staged);
+        return Err("the new version didn't start properly, so it wasn't used".into());
+    }
     let _ = std::fs::remove_file(&old);
-    std::fs::rename(&exe, &old).map_err(|e| e.to_string())?;
-    if let Err(e) = std::fs::rename(&staged, &exe) {
-        let _ = std::fs::rename(&old, &exe);
+    std::fs::rename(exe, &old).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&staged, exe) {
+        let _ = std::fs::rename(&old, exe);
         return Err(e.to_string());
     }
-    PERCENT.store(100, Ordering::SeqCst);
-    READY.store(build, Ordering::SeqCst);
-    Ok(Some(build))
+    Ok(())
 }
 
-/// Starts the checks (a minute after opening, then every 6 hours). Does nothing in home builds.
+/// Starts the checks (soon after opening, then every hour). Does nothing in home builds.
 pub fn start(auto: bool) {
     AUTO.store(auto, Ordering::SeqCst);
     if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf())) {
@@ -194,7 +211,8 @@ pub fn start(auto: bool) {
         return;
     }
     std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_secs(60));
+        let every = std::env::var("BOTCHAT_UPDATE_EVERY").ok().and_then(|v| v.parse::<u64>().ok());
+        std::thread::sleep(Duration::from_secs(every.unwrap_or(20)));
         loop {
             if AUTO.load(Ordering::SeqCst) && !BUSY.swap(true, Ordering::SeqCst) {
                 match check_once() {
@@ -204,13 +222,149 @@ pub fn start(auto: bool) {
                 }
                 BUSY.store(false, Ordering::SeqCst);
             }
-            std::thread::sleep(Duration::from_secs(6 * 3600));
+            std::thread::sleep(Duration::from_secs(every.unwrap_or(3600)));
         }
     });
 }
 
+/// The note on Drive (or, for a test, wherever BOTCHAT_UPDATE_NOTE points; the signature is checked the same).
+struct Note {
+    build: u64,
+    sig: String,
+    file: String,
+    notes: String,
+}
+
+fn read_note(text: &str) -> Option<Note> {
+    // The Doc comes back as text (maybe with a byte-order mark and line breaks): the note is the {...} in it.
+    let json = text.find('{').and_then(|a| text.rfind('}').map(|b| &text[a..=b]))?;
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    Some(Note { build: v["build"].as_u64()?, sig: s("sig"), file: s("file"), notes: s("notes").chars().filter(|c| !c.is_control() || *c == '\n').take(600).collect() })
+}
+
+/// What happened to the last newer version, kept beside the program.
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Record {
+    build: u64,
+    at: String,
+    notes: String,
+    /// Why it couldn't be installed ("" = it was).
+    error: String,
+    told: bool,
+}
+
+fn record_path() -> Option<std::path::PathBuf> {
+    Some(std::env::current_exe().ok()?.parent()?.join("botchat-update-log.json"))
+}
+
+fn last_record() -> Option<Record> {
+    serde_json::from_str(&std::fs::read_to_string(record_path()?).ok()?).ok()
+}
+
+fn keep_record(r: &Record) {
+    if let (Some(p), Ok(t)) = (record_path(), serde_json::to_string(r)) {
+        let _ = std::fs::write(p, t);
+    }
+}
+
+fn remember(build: u64, notes: &str, error: &str) {
+    // The same failure every hour is only said once.
+    if last_record().is_some_and(|r| r.build == build && r.error == error) {
+        return;
+    }
+    keep_record(&Record { build, at: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(), notes: notes.to_string(), error: error.to_string(), told: false });
+}
+
+fn announcement(r: &Record, running: u64) -> Option<String> {
+    if r.told {
+        None
+    } else if !r.error.is_empty() {
+        Some(format!("Update {} couldn't be installed ({}): {}. You're still on update {running}, which keeps working. Bot Chat will try again later.", r.build, r.at, r.error))
+    } else if r.build == running {
+        let notes = if r.notes.trim().is_empty() { "see the changelog on the Bot Chat website." } else { r.notes.trim() };
+        Some(format!("Bot Chat updated itself to update {running} (installed {}). What changed: {notes}", r.at))
+    } else {
+        None
+    }
+}
+
+/// Something to tell the person about updates, each thing once.
+pub fn news() -> Option<String> {
+    let mut r = last_record()?;
+    let said = announcement(&r, BUILD)?;
+    r.told = true;
+    keep_record(&r);
+    Some(said)
+}
+
+/// A good moment to switch to a downloaded version by itself: nobody is using the app and nothing is running.
+pub fn away_enough(focused: bool, busy: bool, quiet_secs: f64) -> bool {
+    !focused && !busy && quiet_secs >= 300.0
+}
+
+fn self_check_passed(exited_well: bool, said: &str, build: u64) -> bool {
+    exited_well && said.trim() == format!("botchat {build}")
+}
+
+/// Starts the downloaded program just far enough to prove it runs, before it replaces this one.
+fn self_check(exe: &std::path::Path, build: u64) -> bool {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.arg("--self-check").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    let Ok(mut child) = cmd.spawn() else { return false };
+    let started = std::time::Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() < Duration::from_secs(30) => std::thread::sleep(Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                return false;
+            }
+        }
+    }
+    child.wait_with_output().is_ok_and(|o| self_check_passed(o.status.success(), &String::from_utf8_lossy(&o.stdout), build))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn it_only_restarts_by_itself_when_nobody_is_using_it() {
+        assert!(super::away_enough(false, false, 301.0));
+        assert!(!super::away_enough(true, false, 3000.0), "you're looking at it");
+        assert!(!super::away_enough(false, true, 3000.0), "something is running");
+        assert!(!super::away_enough(false, false, 30.0), "you only just left");
+    }
+
+    #[test]
+    fn the_note_says_what_changed() {
+        let n = super::read_note("\u{feff}{\"build\": 30, \"sig\": \"aa\", \"file\": \"abc\",\n \"notes\": \"Faster replies.\"}\n").unwrap();
+        assert_eq!((n.build, n.sig.as_str(), n.file.as_str(), n.notes.as_str()), (30, "aa", "abc", "Faster replies."));
+        assert_eq!(super::read_note("{\"build\": 30, \"sig\": \"aa\", \"file\": \"abc\"}").unwrap().notes, "");
+        assert!(super::read_note("<html>sign in</html>").is_none());
+    }
+
+    #[test]
+    fn what_happened_is_told_once_and_plainly() {
+        let done = super::Record { build: 30, at: "2026-12-05 10:00".into(), notes: "Faster replies.".into(), error: String::new(), told: false };
+        let said = super::announcement(&done, 30).unwrap();
+        assert!(said.contains("update 30") && said.contains("2026-12-05 10:00") && said.contains("Faster replies."));
+        assert!(super::announcement(&done, 29).is_none(), "downloaded, but this is still the old one running");
+        assert!(super::announcement(&super::Record { told: true, ..done.clone() }, 30).is_none(), "once");
+        let failed = super::Record { error: "the download was damaged".into(), ..done };
+        let said = super::announcement(&failed, 29).unwrap();
+        assert!(said.contains("couldn't be installed") && said.contains("the download was damaged") && said.contains("update 29") && said.contains("keeps working"));
+    }
+
+    #[test]
+    fn a_new_version_must_start_before_it_replaces_this_one() {
+        assert!(super::self_check_passed(true, "botchat 30\r\n", 30));
+        assert!(!super::self_check_passed(true, "botchat 31", 30), "not the version the note promised");
+        assert!(!super::self_check_passed(false, "botchat 30", 30));
+        assert!(!super::self_check_passed(true, "", 30));
+    }
+
     #[test]
     fn rejects_a_bad_signature() {
         assert!(!super::signature_ok(5, b"hello", "3006020101020101"));
