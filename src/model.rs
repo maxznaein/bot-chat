@@ -246,6 +246,9 @@ pub struct Settings {
     /// Settings > General: Ctrl+Enter sends and Enter starts a new line.
     #[serde(default)]
     pub send_with_ctrl_enter: bool,
+    /// Settings > General > Gemini: teammates do their jobs with the Gemini key.
+    #[serde(default)]
+    pub team_on_gemini: bool,
     /// None = "Bot color"; otherwise a tint index.
     pub accent: Option<usize>,
     /// "Follow System" or a language name; also the language Bots answer in.
@@ -294,6 +297,7 @@ impl Default for Settings {
         Self {
             theme: ThemeChoice::System,
             send_with_ctrl_enter: false,
+            team_on_gemini: false,
             accent: None,
             language: "Follow System".into(),
             spell_check: true,

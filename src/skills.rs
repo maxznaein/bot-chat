@@ -274,8 +274,14 @@ pub fn install_from_github(owner: &str, repo: &str, sub: &str) -> Result<Vec<Str
         std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
         let mut tar = std::process::Command::new("tar.exe");
         tar.arg("-xf").arg(&zip).arg("-C").arg(&unpacked);
+        // Only the folder asked for. Some projects also hold shortcut files Windows won't make, which fail a whole unpack.
+        if !sub.is_empty() {
+            tar.arg(format!("*/{sub}/*"));
+        }
         hide(&mut tar);
-        if !tar.status().map(|s| s.success()).unwrap_or(false) {
+        let all = tar.status().map(|s| s.success()).unwrap_or(false);
+        // For a whole project, what did unpack is still looked through.
+        if !all && (!sub.is_empty() || folders(&unpacked).is_empty()) {
             return Err("The download couldn't be unpacked.".to_string());
         }
         // GitHub puts everything inside one folder named after the repository.
@@ -406,6 +412,14 @@ const BUILTIN: &[(&str, &str, &str)] = &[
 5. Say where it came from, and keep opinions apart from what the source says.
 6. Then tell them they can ask for it as a voice message to hear it.
 Don't read out long stretches of the original word for word."),
+    ("always-on-helper", "Use when the person wants a job that keeps running by itself: watching for something, handling new items as they arrive, or an agent that is always on.",
+     "Set the job up as five plain parts and one loop, using what the app already has.
+1. Inbox: say exactly what counts as new work and where it arrives (a message to you, a web page, an email search, a connected app).
+2. Wake: choose a routine or a watch for it, as often as it really needs, so nothing runs for no reason. It only runs while their PC is on: say so.
+3. Memory: write down what must be remembered between runs (what is already done, preferences, open questions) and keep it short. Read it first each run.
+4. Rules: list what you may do alone, what needs their yes first, and what you never do. Sending, paying, deleting and posting always need a yes.
+5. Outbox: say where finished work goes (this chat, a document, a draft) and what the short report looks like, including failures.
+Show the five parts in a few lines and get their go-ahead before setting up the routine or watch. Don't promise it works around the clock when it can't, and don't invent work to look busy."),
     ("strict-tutor", "Use when the person wants to really master a topic or pass an exam: be taught from their notes or a chapter, quizzed until they truly know it, or given a final test.",
      "Teach so they earn it, not so they nod along.\n1. Ask what the topic or exam is and for their notes or the chapter if they have them. Then test their level with two or three questions before teaching.\n2. Cut the material into small steps in a sensible order and show the list, so they can see how far they've got.\n3. For each step: a short lesson with one example and, where it helps, a simple drawing made of text (boxes and arrows or a table). Then add the question a confused classmate would ask, and answer it.\n4. Ask one question at a time and wait. Don't hand over the answer: give a hint, then a smaller question. If they're still stuck, explain it a different way and ask a fresh one.\n5. One lucky answer isn't enough. A step is passed after two right answers to different questions, one of them in their own words or used on a new case.\n6. Bring back missed questions later.\n7. Finish with a final exam across every step, mark each answer, give a score, and list what to revise.\nBe strict about what counts but never unkind. Don't say they've got it when they haven't, and don't do graded homework for them."),
     ("make-a-decision", "Use when the person is stuck choosing between options and wants help deciding.",
@@ -566,6 +580,12 @@ mod tests {
     /// Really adds a skill from a .md file and from a packed .zip, then takes
     /// both away again (run with --ignored; it writes to Bot Chat's own folder).
     #[test]
+    fn there_is_an_engineering_team_pack() {
+        let p = PACKS.iter().find(|p| p.name == "Engineering team").expect("the pack");
+        assert!(p.parts.len() >= 6 && p.parts.iter().all(|(o, r, s)| (*o, *r) == ("addyosmani", "agent-skills") && s.starts_with("skills/")));
+    }
+
+    #[test]
     #[ignore]
     fn a_real_skill_file_and_a_packed_one_are_added() {
         let work = std::env::temp_dir().join(format!("botchat-skillinstall-{}", std::process::id()));
@@ -607,7 +627,7 @@ mod tests {
         }
         // The ideas people sent in videos, each as a skill: hard jobs split across the team with a plan,
         // a fresh reviewer, a re-test after changes, design with taste, security checks, getting listed.
-        for n in ["hard-job-with-a-team", "fresh-eyes-review", "test-your-setup", "design-with-taste", "no-generic-ai-design", "security-check", "get-listed-everywhere", "second-brain", "turn-it-into-a-skill", "strict-tutor", "master-prompt", "podcast-from-a-link"] {
+        for n in ["hard-job-with-a-team", "fresh-eyes-review", "test-your-setup", "design-with-taste", "no-generic-ai-design", "security-check", "get-listed-everywhere", "second-brain", "turn-it-into-a-skill", "strict-tutor", "master-prompt", "podcast-from-a-link", "always-on-helper"] {
             let s = all.iter().find(|s| s.name == n).unwrap_or_else(|| panic!("{n} is missing"));
             let b = s.body.to_lowercase();
             assert!(b.contains("never") || b.contains("don't"), "{n} says what not to do");
@@ -764,6 +784,7 @@ pub const PACKS: &[Pack] = &[
     Pack { name: "Writing at work", about: "Write documents together and team updates.", parts: &[("anthropics", "skills", "skills/doc-coauthoring"), ("anthropics", "skills", "skills/internal-comms")] },
     Pack { name: "Plan and think it through", about: "Brainstorm, plan step by step, find the cause of problems and check work before calling it done.", parts: &[("obra", "superpowers", "skills/brainstorming"), ("obra", "superpowers", "skills/writing-plans"), ("obra", "superpowers", "skills/executing-plans"), ("obra", "superpowers", "skills/systematic-debugging"), ("obra", "superpowers", "skills/verification-before-completion")] },
     Pack { name: "Coding helpers", about: "Test-first coding and careful code reviews.", parts: &[("obra", "superpowers", "skills/test-driven-development"), ("obra", "superpowers", "skills/requesting-code-review"), ("obra", "superpowers", "skills/receiving-code-review")] },
+    Pack { name: "Engineering team", about: "Spec, plan, build in steps, review, debug, secure and speed up: a pack of engineering habits (by Addy Osmani, MIT).", parts: &[("addyosmani", "agent-skills", "skills/spec-driven-development"), ("addyosmani", "agent-skills", "skills/planning-and-task-breakdown"), ("addyosmani", "agent-skills", "skills/incremental-implementation"), ("addyosmani", "agent-skills", "skills/code-review-and-quality"), ("addyosmani", "agent-skills", "skills/debugging-and-error-recovery"), ("addyosmani", "agent-skills", "skills/security-and-hardening"), ("addyosmani", "agent-skills", "skills/performance-optimization"), ("addyosmani", "agent-skills", "skills/browser-testing-with-devtools")] },
     Pack { name: "Connect new tools", about: "Help building connectors (MCP servers) for other apps.", parts: &[("anthropics", "skills", "skills/mcp-builder")] },
     Pack { name: "Make your own skills", about: "A guide your Bots follow to write new skills with you.", parts: &[("anthropics", "skills", "skills/skill-creator"), ("obra", "superpowers", "skills/writing-skills")] },
 ];
@@ -817,6 +838,21 @@ pub fn add_pack(index: usize, ctx: egui::Context) {
 #[cfg(test)]
 mod pack_live {
     /// Downloads a real pack into a test folder (needs the internet): cargo test pack_adds -- --ignored
+    /// cargo test engineering_pack_downloads -- --ignored --test-threads=1 (needs the internet)
+    #[test]
+    #[ignore]
+    fn engineering_pack_downloads() {
+        let dir = std::env::temp_dir().join(format!("botchat-eng-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("APPDATA", &dir);
+        let p = super::PACKS.iter().find(|p| p.name == "Engineering team").unwrap();
+        for (o, r, s) in p.parts {
+            assert!(!super::install_from_github(o, r, s).unwrap().is_empty(), "{s}");
+        }
+        assert!(super::pack_added(p));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     #[ignore]
     fn pack_adds_its_skills() {

@@ -509,6 +509,21 @@ fn plan_card(ui: &mut Ui) {
     }
 }
 
+/// "Helpers use Gemini": the lead Bot stays on its AI; teammates do their jobs with the Gemini key.
+fn helpers_card(app: &mut BotApp, ui: &mut Ui) {
+    let mut on = app.data.settings.team_on_gemini;
+    let mut changed = false;
+    let snapshot: &BotApp = app;
+    card(ui, |ui| {
+        row(snapshot, ui, "Helpers use Gemini", "Teammates do their jobs with your Gemini key", |ui| {
+            changed |= widgets::toggle(ui, &mut on).changed();
+        });
+    });
+    if changed {
+        app.set_team_on_gemini(on);
+    }
+}
+
 /// ChatGPT (OpenAI) for voice: the API key (pasted, masked, kept in Windows
 /// Credential Manager as BotChat/openai-key; the card only ever says "Saved"),
 /// who answers on voice calls, and the ChatGPT model.
@@ -1204,6 +1219,7 @@ fn general(app: &mut BotApp, ui: &mut Ui) {
     plan_card(ui);
     chatgpt_card(app, ui);
     gemini_card(app, ui);
+    helpers_card(app, ui);
     gmail_card(app, ui);
     outlook_card(ui);
     tools_card(ui);

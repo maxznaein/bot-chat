@@ -528,7 +528,7 @@ impl BotApp {
             // The ChatGPT key for voice has its own entry (BotChat/openai-key).
             account.openai_key = keystore::openai::load().unwrap_or_default();
             // Gemini is used only when it's the account's main AI (a Google AI Studio key from the welcome).
-            account.gemini_key = if account.endpoint == model::GEMINI_MAIN { keystore::gemini::load().unwrap_or_default() } else { String::new() };
+            account.gemini_key = if account.endpoint == model::GEMINI_MAIN || data.settings.team_on_gemini { keystore::gemini::load().unwrap_or_default() } else { String::new() };
         }
         let env = |k: &str| std::env::var_os(k).is_some();
         if env("BOTCHAT_SIDEBAR") {
@@ -1038,6 +1038,7 @@ impl BotApp {
             let mut account = self.solo_account(b.id);
             account.manager = b.name.clone();
             account.team = team;
+            account.chat_provider = crate::team::helper_provider(self.data.settings.team_on_gemini, &account.gemini_key).to_string();
             crate::team::Mate { id: b.id, name: b.name.clone(), role: crate::team::role_of(&b.title, &b.about), persona: self.persona(b.id), account }
         };
         self.data
@@ -3133,6 +3134,17 @@ impl BotApp {
     }
 
     /// Opens the Bot's latest chat (or a new one).
+    /// Settings > Gemini > Helpers use Gemini.
+    pub fn set_team_on_gemini(&mut self, on: bool) {
+        self.data.settings.team_on_gemini = on;
+        if on {
+            self.account.gemini_key = keystore::gemini::load().unwrap_or_default();
+        } else if self.account.endpoint != model::GEMINI_MAIN {
+            self.account.gemini_key.clear();
+        }
+        self.save();
+    }
+
     /// Shows the dot on these Bots again, to come back to later.
     pub fn mark_unread(&mut self, bots: &[u64]) {
         for id in bots {

@@ -33,7 +33,17 @@ pub struct Done {
 
 pub const MARK: &str = "[[team";
 /// At most this many jobs from one reply.
-const MAX_JOBS: usize = 4;
+const MAX_JOBS: usize = 8;
+
+/// The AI a teammate does its job on: Gemini when "Helpers use Gemini" is on and a key is saved,
+/// so a stronger lead can hand many jobs to cheaper helpers. "" = the account's usual AI.
+pub fn helper_provider(on_gemini: bool, gemini_key: &str) -> &'static str {
+    if on_gemini && !gemini_key.trim().is_empty() {
+        crate::reply::GEMINI
+    } else {
+        ""
+    }
+}
 const MAX_JOB_CHARS: usize = 2000;
 
 /// The role line for a Bot: "Researcher: finds things out", or just one of them.
@@ -257,6 +267,15 @@ mod tests {
     fn mate(id: u64, name: &str, role: &str) -> Mate {
         let persona = Persona { name: name.into(), title: String::new(), about: String::new(), memory: String::new(), language: String::new(), instructions: String::new() };
         Mate { id, name: name.into(), role: role.into(), persona, account: Account::default() }
+    }
+
+    #[test]
+    fn a_big_job_can_go_to_a_swarm_of_helpers_on_gemini() {
+        assert!(MAX_JOBS >= 8, "a swarm, not a handful");
+        assert_eq!(helper_provider(true, "key"), crate::reply::GEMINI);
+        assert_eq!(helper_provider(true, "  "), "", "no Gemini key: the usual AI");
+        assert_eq!(helper_provider(false, "key"), "", "only when switched on");
+        assert!(!crate::model::Settings::default().team_on_gemini);
     }
 
     #[test]
