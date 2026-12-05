@@ -66,6 +66,8 @@ const BARGE_IN_LEVEL: f32 = 0.3;
 pub const COMPACT_WIDTH: f32 = 96.0;
 
 // The real app's shortcuts (index.eager-app.js hotkeys), plus Ctrl+Shift+I for the info pane.
+/// Every keyboard shortcut, for Ctrl+/ and the account menu.
+pub const SHORTCUT_LIST: &str = "Ctrl+K search · Ctrl+N new Bot · Ctrl+1 to 9 go to a Bot · Alt+Up/Down or Ctrl+Tab switch Bots · Ctrl+B side panel · Ctrl+I message box · Ctrl+D dictate · Ctrl+Shift+U unread · Ctrl+Shift+M apps and skills · Ctrl+Shift+I Bot info · Ctrl+, Settings · F11 full screen";
 const SHORTCUT_SETTINGS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
 const SHORTCUT_INFO: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::I);
 const SHORTCUT_SIDEBAR: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::B);
@@ -3131,6 +3133,16 @@ impl BotApp {
     }
 
     /// Opens the Bot's latest chat (or a new one).
+    /// Shows the dot on these Bots again, to come back to later.
+    pub fn mark_unread(&mut self, bots: &[u64]) {
+        for id in bots {
+            if let Some(c) = self.data.chats.iter_mut().find(|c| c.bot_id == *id) {
+                c.unread = true;
+            }
+        }
+        self.save();
+    }
+
     pub fn chat_with(&mut self, bot_id: u64) {
         match self.data.chats.iter().find(|c| c.bot_id == bot_id).map(|c| c.id) {
             Some(id) => self.data.open_chat(id),
@@ -3260,6 +3272,38 @@ impl BotApp {
 
     fn shortcuts(&mut self, ui: &Ui) {
         let take = |s: &KeyboardShortcut| ui.input_mut(|i| i.consume_shortcut(s));
+        let key = |m: Modifiers, k: Key| take(&KeyboardShortcut::new(m, k));
+        if !self.modal_open() {
+            let ids: Vec<u64> = self.data.bots.iter().filter(|b| !b.hidden).map(|b| b.id).collect();
+            let current = self.data.current_bot().id;
+            let numbers = [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+            let mut to = numbers.iter().enumerate().find(|(_, k)| key(Modifiers::COMMAND, **k)).and_then(|(i, _)| ids.get(i).copied());
+            if key(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::Tab) || key(Modifiers::ALT, Key::ArrowUp) {
+                to = model::bot_step(&ids, current, -1);
+            } else if key(Modifiers::COMMAND, Key::Tab) || key(Modifiers::ALT, Key::ArrowDown) {
+                to = model::bot_step(&ids, current, 1);
+            }
+            if let Some(bot) = to {
+                self.chat_with(bot);
+            }
+            if key(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::U) {
+                let chat = self.data.current_chat;
+                if let Some(c) = self.data.chat_mut(chat) {
+                    c.unread = !c.unread;
+                }
+                self.save();
+            }
+            if key(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::M) || key(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::W) {
+                self.connect = Some(Default::default());
+            }
+            if key(Modifiers::COMMAND, Key::Slash) {
+                self.notify_inline(ui, SHORTCUT_LIST, None);
+            }
+        }
+        if key(Modifiers::NONE, Key::F11) {
+            let full = ui.input(|i| i.viewport().fullscreen.unwrap_or(false));
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+        }
         if take(&SHORTCUT_SETTINGS) {
             self.open_settings(ui, SettingsTab::General, None);
         }

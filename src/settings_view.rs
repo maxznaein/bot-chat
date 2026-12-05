@@ -1253,6 +1253,9 @@ fn general(app: &mut BotApp, ui: &mut Ui) {
         row(snapshot, ui, "Check Spelling While Typing", "", |ui| {
             changed |= widgets::toggle(ui, &mut s.spell_check).changed();
         });
+        row(snapshot, ui, "Send with Ctrl+Enter", "Enter starts a new line", |ui| {
+            changed |= widgets::toggle(ui, &mut s.send_with_ctrl_enter).changed();
+        });
         row(snapshot, ui, "Reduce motion", "Characters stay still instead of wandering and following the pointer", |ui| {
             changed |= widgets::toggle(ui, &mut s.reduce_motion).changed();
         });

@@ -294,6 +294,10 @@ fn bot_row(app: &mut BotApp, ui: &mut Ui, bot: &Bot, order: &[u64], section: Opt
     let id = bot.id;
     resp.context_menu(|ui| {
         let ids: Vec<u64> = if app.selected_bots.contains(&id) { app.selected_bots.iter().copied().collect() } else { vec![id] };
+        if ui.button("Mark as unread").clicked() {
+            app.mark_unread(&ids);
+            ui.close();
+        }
         if ui.button("Share as template").clicked() {
             app.share_bot(id);
             ui.close();
@@ -420,6 +424,10 @@ fn compact(app: &mut BotApp, ui: &mut Ui, rect: Rect) {
             }
             let id = bot.id;
             resp.context_menu(|ui| {
+                if ui.button("Mark as unread").clicked() {
+                    app.mark_unread(&[id]);
+                    ui.close();
+                }
                 if ui.add(egui::Button::new(egui::RichText::new("Delete").color(pal.danger))).clicked() {
                     app.confirm = Some(Confirm::DeleteBots(vec![id]));
                     ui.close();

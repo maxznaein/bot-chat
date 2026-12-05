@@ -295,7 +295,7 @@ fn account_menu(app: &mut BotApp, ui: &mut Ui) {
     widgets::draw_icon(ui.painter(), Icon::ChevronRight, pos2(r.right() - 12.0, r.center().y), pal.text3);
     egui::Popup::menu(&support).show(|ui| {
         if ui.button("Keyboard shortcuts").clicked() {
-            app.notify_inline(ui, "Ctrl+N new Bot · Ctrl+B side panel · Ctrl+I message box · Ctrl+D dictate · Ctrl+, Settings · Ctrl+Shift+I Bot info", None);
+            app.notify_inline(ui, crate::app::SHORTCUT_LIST, None);
             ui.close();
         }
         if ui.button(format!("About Bot Chat {}", env!("CARGO_PKG_VERSION"))).clicked() {

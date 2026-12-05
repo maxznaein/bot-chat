@@ -453,6 +453,14 @@ pub const CATALOGUE: &[(&str, &str, &str, bool)] = &[
     ("Research", "Exa search", "https://mcp.exa.ai/mcp", false),
     ("Research", "Firecrawl", "https://mcp.firecrawl.dev/v2/mcp", false),
     ("Research", "Parallel", "https://search-mcp.parallel.ai/mcp", true),
+    ("Sales and marketing", "Apollo.io", "https://mcp.apollo.io/mcp", true),
+    ("Sales and marketing", "HighLevel", "https://services.leadconnectorhq.com/mcp/", true),
+    ("Sales and marketing", "Buffer", "https://mcp.buffer.com/mcp", true),
+    ("Sales and marketing", "Adspirer", "https://mcp.adspirer.com/mcp", true),
+    ("Sales and marketing", "Upwork", "https://mcp.upwork.com/mcp", true),
+    ("Data and analytics", "ClickHouse", "https://mcp.clickhouse.cloud/mcp", true),
+    ("Data and analytics", "Apify", "https://mcp.apify.com/", true),
+    ("Design and websites", "Mobbin", "https://api.mobbin.com/mcp", true),
 ];
 
 /// The catalogue groups, in order (they are the category buttons in Connect Apps).
@@ -655,6 +663,26 @@ mod tests {
     fn test_server() -> Server {
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tools/mcp_test_server.py");
         Server { name: "notes".into(), command: "py".into(), args: vec![script.into()], on: true, ..Default::default() }
+    }
+
+    /// By hand: cargo test the_new_plugins_offer_sign_in -- --ignored --nocapture (needs the internet; signs in to nothing).
+    #[test]
+    #[ignore]
+    fn the_new_plugins_offer_sign_in() {
+        for name in ["Apify", "Apollo.io", "ClickHouse", "Mobbin", "Buffer", "Upwork", "HighLevel", "Adspirer"] {
+            let c = CATALOGUE.iter().find(|c| c.1 == name).unwrap();
+            println!("{name}: {}", match crate::mcp_auth::discover(c.2) { Ok(_) => "sign-in found".to_string(), Err(e) => format!("NO: {e}") });
+        }
+    }
+
+    #[test]
+    fn the_plugin_list_has_the_extra_services_with_safe_addresses() {
+        for name in ["Apify", "Apollo.io", "ClickHouse", "Mobbin", "Buffer", "Upwork", "HighLevel", "Adspirer"] {
+            let c = CATALOGUE.iter().find(|c| c.1 == name).unwrap_or_else(|| panic!("{name} is missing"));
+            assert!(c.2.starts_with("https://") && c.3, "{name} signs in over https");
+        }
+        let names: std::collections::HashSet<&str> = CATALOGUE.iter().map(|c| c.1).collect();
+        assert_eq!(names.len(), CATALOGUE.len(), "each once");
     }
 
     #[test]

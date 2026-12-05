@@ -243,6 +243,9 @@ pub enum UpdateTrack {
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemeChoice,
+    /// Settings > General: Ctrl+Enter sends and Enter starts a new line.
+    #[serde(default)]
+    pub send_with_ctrl_enter: bool,
     /// None = "Bot color"; otherwise a tint index.
     pub accent: Option<usize>,
     /// "Follow System" or a language name; also the language Bots answer in.
@@ -290,6 +293,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             theme: ThemeChoice::System,
+            send_with_ctrl_enter: false,
             accent: None,
             language: "Follow System".into(),
             spell_check: true,
@@ -569,6 +573,13 @@ pub fn activity(messages: &[Message]) -> Vec<(String, String)> {
 pub fn call_turns(m: &Message, bot: &str) -> Vec<(String, String)> {
     let MsgKind::Call { turns, .. } = &m.kind else { return Vec::new() };
     turns.iter().filter(|t| !t.text.trim().is_empty()).map(|t| (if t.who == Sender::User { "You".to_string() } else { bot.to_string() }, t.text.trim().to_string())).collect()
+}
+
+/// The Bot `by` places along the list from the current one, going round at the ends.
+pub fn bot_step(ids: &[u64], current: u64, by: i64) -> Option<u64> {
+    let n = ids.len() as i64;
+    let at = ids.iter().position(|i| *i == current).map(|i| (i as i64 + by).rem_euclid(n.max(1))).unwrap_or(0);
+    ids.get(at as usize).copied()
 }
 
 pub fn new_bot_value(id: u64, name: &str, tint: usize, about: &str) -> Bot {
@@ -1109,6 +1120,17 @@ mod tests {
 #[cfg(test)]
 mod voice_account_tests {
     use super::*;
+
+    #[test]
+    fn keys_move_between_bots() {
+        let ids = [10, 20, 30];
+        assert_eq!(bot_step(&ids, 10, 1), Some(20));
+        assert_eq!(bot_step(&ids, 30, 1), Some(10), "round to the start");
+        assert_eq!(bot_step(&ids, 10, -1), Some(30));
+        assert_eq!(bot_step(&ids, 99, 1), Some(10), "not in the list: the first");
+        assert_eq!(bot_step(&[], 10, 1), None);
+        assert!(!Settings::default().send_with_ctrl_enter, "Enter sends unless you change it");
+    }
 
     #[test]
     fn the_activity_log_lists_what_a_bot_did_newest_first() {

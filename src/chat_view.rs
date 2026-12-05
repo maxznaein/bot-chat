@@ -894,7 +894,8 @@ fn composer(app: &mut BotApp, ui: &mut Ui, rect: Rect, col: &Column, height: f32
 
     let edit_id = ui.scope_id().with("composer-text");
     let focused = ui.memory(|m| m.has_focus(edit_id));
-    let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let ctrl_sends = app.data.settings.send_with_ctrl_enter;
+    let enter = focused && ui.input_mut(|i| i.consume_key(if ctrl_sends { Modifiers::COMMAND } else { Modifiers::NONE }, Key::Enter));
     let text_top = if app.draft_files.is_empty() { r.top() + 10.0 } else { r.top() + CHIP + 22.0 };
     let edit_rect = Rect::from_min_max(pos2(col.left + 45.0, text_top), pos2(col.right - 82.0, r.bottom() - 10.0));
     if listening {
@@ -917,7 +918,7 @@ fn composer(app: &mut BotApp, ui: &mut Ui, rect: Rect, col: &Column, height: f32
             .hint_text(hint)
             .desired_rows(1)
             .desired_width(edit_rect.width())
-            .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+            .return_key(egui::KeyboardShortcut::new(if ctrl_sends { Modifiers::NONE } else { Modifiers::SHIFT }, Key::Enter));
         resp = Some(ui.add(edit));
     });
     let Some(resp) = resp else { return };
