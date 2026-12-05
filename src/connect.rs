@@ -195,7 +195,8 @@ pub fn apps_json() -> String {
     let mut v = Vec::new();
     for n in ONLINE {
         let st = connected(n);
-        v.push(json!({ "name": n, "group": "Your accounts", "how": if st.is_some() { "pc" } else { "none" }, "state": if st == Some(true) { "on" } else { "off" }, "logo": logo_url(n) }));
+        let error = if is_google(n) && crate::google::run_out() { "The Google sign-in has run out. Connect Google again in Bot Chat on your PC." } else { "" };
+        v.push(json!({ "name": n, "group": "Your accounts", "how": if st.is_some() { "pc" } else { "none" }, "state": if st == Some(true) { "on" } else { "off" }, "error": error, "logo": logo_url(n) }));
     }
     for (g, n, _, _) in crate::mcp::CATALOGUE {
         let key = crate::mcp::catalogue_key(n);

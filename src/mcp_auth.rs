@@ -71,7 +71,7 @@ pub(crate) fn set_status(name: &str, s: Status) {
     }
 }
 
-fn get_json(url: &str) -> Option<Value> {
+pub(crate) fn get_json(url: &str) -> Option<Value> {
     if !crate::mcp::web_address(url) {
         return None;
     }
@@ -121,7 +121,7 @@ pub fn discover(server_url: &str) -> Result<Auth, String> {
     auth_from(server_url, prm.as_ref(), &meta)
 }
 
-fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<(u16, Value), String> {
+pub(crate) fn post_form(url: &str, fields: &[(&str, &str)]) -> Result<(u16, Value), String> {
     let mut config = format!("url = \"{url}\"\nrequest = \"POST\"\nmax-time = 30\nsilent\nheader = \"accept: application/json\"\nwrite-out = \"\\n#status#%{{http_code}}\"\n");
     for (k, v) in fields {
         config.push_str(&format!("data = \"{k}={}\"\n", crate::google::pct(v)));

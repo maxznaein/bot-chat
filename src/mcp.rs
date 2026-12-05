@@ -270,7 +270,7 @@ impl Web {
         let (status, text) = crate::google::curl(config)?;
         match status {
             0 => return Err("Couldn't reach the tool server's web address.".into()),
-            401 | 403 => return Err("This tool server needs a sign-in: press Sign in next to it in Settings \u{2192} Plug-in tools.".into()),
+            401 | 403 => return Err("This tool server needs a sign-in: press Sign in next to it in Settings \u{2192} Tool servers.".into()),
             s if s >= 400 => return Err(format!("The tool server said no (HTTP {s}).")),
             _ => {}
         }
@@ -617,8 +617,14 @@ fn pending_for(reply: &str, servers: &[Server]) -> Option<Pending> {
 }
 
 /// Runs a call the person said yes to.
+/// A tool call's details as plain lines ("text: buy milk"), for the Run it card.
+pub fn plain_args(args: &Value) -> String {
+    let lines: Vec<String> = args.as_object().map(|o| o.iter().map(|(k, v)| format!("{k}: {}", v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect()).unwrap_or_default();
+    if lines.is_empty() { "Nothing to fill in.".into() } else { lines.join("\n") }
+}
+
 pub fn run(p: &Pending) -> Result<String, String> {
-    let s = load().into_iter().find(|s| s.on && s.name == p.server).ok_or("That plug-in tool is switched off now.")?;
+    let s = load().into_iter().find(|s| s.on && s.name == p.server).ok_or("That tool server is switched off now.")?;
     call(&s, &p.tool, &p.args)
 }
 
@@ -701,6 +707,12 @@ mod tests {
         assert!(tools.iter().find(|t| t.name == "echo").unwrap().read_only);
         assert!(!tools.iter().find(|t| t.name == "add_note").unwrap().read_only);
         assert_eq!(call(&s, "echo", &json!({"text": "hi"})), Ok("hi".to_string()));
+    }
+
+    #[test]
+    fn plain_args_reads_like_words() {
+        assert_eq!(plain_args(&json!({"text": "buy milk", "count": 2})), "count: 2\ntext: buy milk");
+        assert_eq!(plain_args(&json!({})), "Nothing to fill in.");
     }
 
     #[test]

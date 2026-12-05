@@ -339,7 +339,7 @@ button.birow:active{background:var(--line)}
 .bicap{font-size:13px;color:var(--t2);padding:10px 16px 8px}
 .bicap2{font-size:13px;color:var(--t2);padding:0 16px 16px;margin-top:-4px;line-height:1.35}
 .binfo .tog.on{background:#e52f8b}
-.rtrow{min-height:64px;padding:10px 12px 10px 16px;cursor:pointer}.rttext{flex:1;min-width:0}.rtwhat{font-size:16px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.rtwhen{font-size:13px;color:var(--t2);margin-top:2px}.rtrow.off .rtwhat{color:var(--t2)}
+.rtrow{min-height:64px;padding:10px 12px 10px 16px;cursor:pointer}.rttext{flex:1;min-width:0}.rtwhat{font-size:16px;line-height:1.3;overflow-wrap:anywhere}.rtwhen{font-size:13px;color:var(--t2);margin-top:2px}.rtrow.off .rtwhat{color:var(--t2)}
 .rtadd{color:#e52f8b;font-weight:500}.rtadd .bico{color:#e52f8b;font-size:26px;font-weight:300;line-height:1;padding-bottom:3px}
 .rtinput{width:100%;border:0;background:#fff;border-radius:20px;padding:14px 16px;font:inherit;font-size:16px;color:var(--text);resize:none;margin-bottom:10px;display:block;outline:none}
 .rtideas{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.rtidea{height:32px;padding:0 12px;border-radius:16px;background:#e9e9eb;color:var(--text);font-size:14px}
@@ -811,15 +811,19 @@ function renderList(force){
  if(searchCat==='files'){
   // c.files is a LIST of files ({name, bytes, at, image}), so list the real files, newest first.
   const fmt=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round((n||0)/1024))+' KB';
-  const kindOf=fl=>{const n=fl.name||'';if(fl.image||/\.(png|jpe?g|gif|webp|bmp|heic|svg)$/i.test(n))return 'image';if(/\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(n))return 'video';if(/\.(pdf|docx?|pptx?|xlsx?|csv|txt|md|rtf|odt|zip)$/i.test(n))return 'doc';return 'other';};
-  const seen=new Set();const items=[];chats.forEach(c=>(Array.isArray(c.files)?c.files:[]).forEach(fl=>{const key=(kindOf(fl)==='image'?'img|'+String(fl.name||'').toLowerCase()+'|'+c.id:String(fl.name||'').replace(/\s*\(\d+\)(?=\.[^.]+$)/,'').toLowerCase()+'|'+(fl.bytes||0));if(seen.has(key))return;seen.add(key);if(fileType==='all'||kindOf(fl)===fileType)items.push({c,fl});}));
+  const kindOf=fl=>{const n=fl.name||'';if(fl.link)return 'doc';if(fl.image||/\.(png|jpe?g|gif|webp|bmp|heic|svg)$/i.test(n))return 'image';if(/\.(mp4|mov|webm|m4v|avi|mkv)$/i.test(n))return 'video';if(/\.(pdf|docx?|pptx?|xlsx?|csv|txt|md|rtf|odt|zip)$/i.test(n))return 'doc';return 'other';};
+  const seen=new Set();const items=[];
+  chats.forEach(c=>(Array.isArray(c.files)?c.files:[]).forEach(fl=>{const key=fl.link?'doc|'+fl.link:/^Weather\b.*\.png$/i.test(fl.name||'')?'wx|'+c.id+'|'+String(fl.at||'').slice(0,10):(kindOf(fl)==='image'?'img|'+String(fl.name||'').toLowerCase()+'|'+c.id:String(fl.name||'').replace(/\s*\(\d+\)(?=\.[^.]+$)/,'').toLowerCase()+'|'+(fl.bytes||0));if(seen.has(key))return;seen.add(key);if(fileType==='all'||kindOf(fl)===fileType)items.push({c,fl});}));
   items.sort((a,b)=>String(b.fl.at||'').localeCompare(String(a.fl.at||'')));
   const fr=items.filter(x=>!filter||((x.fl.name||'')+' '+x.c.name).toLowerCase().includes(f)).map(x=>{
    const a=el('button','row');a.type='button';a.dataset.chat=x.c.id;
-   const fc=el('div','face');fc.append(faceImg(x.c.face));
+   const fc=el('div','face');
+   if(x.fl.image&&x.fl.url){const th=document.createElement('img');th.loading='lazy';th.alt='';th.src=x.fl.url;th.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:12px;';th.onerror=()=>th.replaceWith(faceImg(x.c.face));fc.append(th);}else fc.append(faceImg(x.c.face));
    const m=el('div','meta');const l1=el('div','line1');
-   l1.append(el('div','name',(x.fl.image?'\u{1F5BC} ':'\u{1F4C4} ')+(x.fl.name||'File')),el('div','time',when(x.fl.at)));
-   m.append(l1,el('div','last',x.c.name+' \u00b7 '+fmt(x.fl.bytes)));a.append(fc,m);return a;});
+   l1.append(el('div','name',(x.fl.image?'\u{1F5BC} ':'\u{1F4C4} ')+fileLabel(x.fl.name||'File',x.fl.at)),el('div','time',when(x.fl.at)));
+   m.append(l1,el('div','last',x.c.name+(x.fl.link?' \u00b7 opens in Google':' \u00b7 '+fmt(x.fl.bytes))));a.append(fc,m);
+   if(x.fl.link){delete a.dataset.chat;a.onclick=e=>{e.stopPropagation();window.open(x.fl.link,'_blank','noopener');};}
+   return a;});
   const tf=el('div','');tf.style.cssText='display:flex;gap:6px;padding:4px 16px 8px;flex-wrap:wrap;';
   [['all','All'],['image','Pictures'],['video','Videos'],['doc','Documents']].forEach(([k,l])=>{const b=el('button','cachip'+(fileType===k?' on':''),l);b.type='button';b.onclick=()=>{fileType=k;renderList(true);};tf.append(b);});
   if(!fr.length)fr.push(el('div','empty',fileType!=='all'&&!filter?'No '+({image:'pictures',video:'videos',doc:'documents'}[fileType])+' yet.':filter?('No files match \u201c'+filter+'\u201d.'):'No files yet. Pictures, documents and recordings your Bots make will be listed here.'));
@@ -889,7 +893,8 @@ async function loadChats(){
     if(!chats.length){
       try{const cached=JSON.parse(localStorage.getItem('botchat-cache-chats')||'[]');if(Array.isArray(cached)&&cached.length)chats=cached;}catch(_){}
     }
-    if(rb){
+    // One miss (the PC waking up) is retried quietly; the banner is for a PC that stays away.
+    if(rb&&_chatsRetryN>=1){
       const rm=$('homeRetryMsg');if(rm)rm.textContent='Connection issue ('+((e&&e.message)||'502')+'): showing cached chats';
       rb.classList.remove('hidden');
     }
@@ -898,7 +903,7 @@ async function loadChats(){
     _chatsRetryTimer=setTimeout(()=>{_chatsRetryTimer=0;if(!document.hidden)loadChats();},Math.min(30000,1000*Math.pow(2,Math.min(_chatsRetryN,5))));
     if(!open) {
       if(chats.length)renderList();
-      else $('list').replaceChildren(el('div', 'empty', (e && e.message) ? e.message : String(e)));
+      else $('list').replaceChildren(el('div', 'empty', _chatsRetryN<2 ? 'Connecting…' : (e && e.message) ? e.message : String(e)));
     }
   }
 }
@@ -1243,8 +1248,20 @@ const BRAIN_NAMES={'':'Claude',chatgpt:'ChatGPT',gemini:'Gemini'};
 function otherBrains(now){const cur=BRAIN_NAMES[now]?now:'';return Object.keys(BRAIN_NAMES).filter(k=>k!==cur);}
 function menuExtras(){const m=$('menu');m.querySelectorAll('.dyn').forEach(x=>x.remove());if(!open)return;const first=m.querySelector('button');const box=first?first.parentNode:m;
  const add=(label,ds,fn)=>{const b=el('button','dyn','');b.type='button';b.append(ico(ds,22),document.createTextNode(label));b.onclick=()=>{closeMenu();fn();};box.append(b);};
+ add('Master prompt',['M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z'],()=>{const t=$('t');t.value=masterDraft(t.value);t.dispatchEvent(new Event('input',{bubbles:true}));t.focus();});
+ add('Activity log',['M5 6h14','M5 12h14','M5 18h9'],openActivity);
  if(open.skill)add('Skills · '+open.skill,['M6 4h9a3 3 0 0 1 3 3v13H9a3 3 0 0 1-3-3z','M6 17a3 3 0 0 1 3-3h9','M9.5 8h5'],openSkillSheet);
 }
+// What this Bot did on the computer, what you approved or refused, and routines that failed, with dates.
+function openActivity(){if(!open)return;const c=botChat(open.bot_id)||open;const log=c.activity||[];
+ let sh=$('actSheet');if(!sh){sh=el('div','sheet msheet hidden');sh.id='actSheet';document.body.append(sh);}
+ const close=()=>{sh.classList.remove('open');$('mscrim').classList.add('hidden');setTimeout(()=>sh.classList.add('hidden'),300);};
+ const hdr=el('div','mhead');hdr.style.cssText='display:flex;align-items:center;justify-content:space-between;';hdr.append(el('span','','Activity log'));
+ const x=el('button','','✕');x.type='button';x.setAttribute('aria-label','Close');x.style.cssText='border:0;background:rgba(127,127,127,.16);color:inherit;width:30px;height:30px;border-radius:50%;cursor:pointer;';x.onclick=close;hdr.append(x);
+ const g=el('div','');g.style.cssText='padding:4px 16px 16px;max-height:60vh;overflow:auto;';
+ log.forEach(a=>{const r=el('div','');r.style.cssText='padding:9px 0;border-bottom:1px solid rgba(127,127,127,.18);overflow-wrap:anywhere;';r.append(el('div','',a.what),el('div','sub',a.at));g.append(r);});
+ if(!log.length)g.append(el('div','sub','Nothing yet. Computer steps, approvals and failed routines show here.'));
+ sh.replaceChildren(el('div','mgrab'),hdr,g);$('mscrim').classList.remove('hidden');sh.classList.remove('hidden');requestAnimationFrame(()=>requestAnimationFrame(()=>sh.classList.add('open')));}
 const DEV_SKILLS=new Set(['brainstorming','dispatching-parallel-agents','using-git-worktrees','test-driven-development','subagent-driven-development','systematic-debugging','writing-plans','executing-plans','finishing-a-development-branch','receiving-code-review','requesting-code-review','verification-before-completion','using-superpowers','writing-skills','skill-creator','ui-ux-pro-max']);
 async function openSkillSheet(){if(!open)return;let list=[];try{list=await api('/api/skills');}catch(x){toast(x.message);return;}
  let sh=$('ssheet');if(!sh){sh=el('div','sheet msheet hidden');sh.id='ssheet';sh.setAttribute('role','dialog');sh.setAttribute('aria-label','Skills');document.body.append(sh);}
@@ -1353,8 +1370,14 @@ function mediaTile(f,mine){const t=el('div','media'+(f.kind==='video'?' vid':'')
  if(f.poster){const i=document.createElement('img');i.alt='';i.src=f.poster;i.onerror=()=>i.remove();t.append(i);}
  t.append(el('div','play'));t.setAttribute('role','button');t.setAttribute('aria-label','Play video '+f.name);
  t.onclick=()=>{if(t.querySelector('video'))return;const v=document.createElement('video');v.controls=true;v.playsInline=true;v.setAttribute('playsinline','');v.autoplay=true;if(f.poster)v.poster=f.poster;v.src=f.url;t.replaceChildren(v);const p=v.play();if(p&&p.catch)p.catch(()=>{});};return t;}
+function dedupeLinks(t){const seen=new Set();return t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\s*\(\s*(https?:\/\/[^\s)]+)\s*\)|(https?:\/\/[^\s)\]>]+)/g,(full,lbl,mu,pu,bu)=>{const n=(mu||pu||bu).replace(/[.,;!?]+$/,'');if(!seen.has(n)){seen.add(n);return full;}return lbl||'';});}
+function liftLinks(t){const urls=[];const text=t.replace(/(\[[^\]]+\]\(https?:\/\/[^\s)]+\))|\s*\(\s*(https?:\/\/[^\s)]+)\s*\)|(https?:\/\/[^\s)\]>]+)/g,(full,md,pu,bu)=>{if(md)return md;urls.push((pu||bu).replace(/[.,;!?]+$/,''));return '';});return [text,urls];}
+function fileLabel(name,at){const w=/^(Weather|Whiteboard) \d{9,}\.png$/.exec(name);if(!w)return name;const d=/^\d{4}-(\d\d)-(\d\d)/.exec(String(at||''));return d?w[1]+', '+Number(d[2])+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][Number(d[1])-1]+'.png':w[1]+'.png';}
+function masterDraft(t){return /^\/master-prompt\b/.test(t)?t:'/master-prompt '+t;}
 function cleanBotText(s){
  let t=String(s||'');
+ // A question saved with its tag (older routine replies) reads as the question and its choices.
+ t=t.replace(/\[\[ask(?:-all)?:\s*([^\]]*)\]\]/gi,(_,x)=>x.split('|').map(p=>p.trim()).filter(Boolean).join('\n• '));
  t=t.replace(/Open the Firefly page\s+[^\n]*?\s+using\s*\[\[firefly-page:[^\]]*\]\]\s*and\s*reply[^\n]*/gi,'');
  t=t.replace(/Open the Firefly page\s*\[\[firefly-page:[^\]]*\]\]\s*using\s*(?:and\s*reply[^\n]*)?/gi,'');
  t=t.replace(/Open the Firefly page\s+[^\n]*?\s+using\s+and\s+reply[^\n]*/gi,'');
@@ -1376,20 +1399,8 @@ function cleanBotText(s){
  if(/(?:open\s+Notepad\s+on\s+your\s+PC|Calculator\s+shows|Calculator\s+result\s+is)/i.test(t)&&!/Historical host-PC/i.test(t)){
   t+='\n\n_(Historical host-PC reply — bots now use their own isolated Bot Desktop.)_';
  }
- // Deduplicate repeated identical URLs (both markdown links and bare URLs)
- const seenUrls=new Set();
- t=t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(full,lbl,u)=>{
-  const norm=u.replace(/[.,;!?]+$/,'');
-  if(seenUrls.has(norm))return'';
-  seenUrls.add(norm);
-  return '['+lbl+']('+norm+')';
- });
- t=t.replace(/https?:\/\/[^\s)\]>]+/g,u=>{
-  const norm=u.replace(/[.,;!?]+$/,'');
-  if(seenUrls.has(norm))return'';
-  seenUrls.add(norm);
-  return u;
- });
+ // A link repeated within one message is said once.
+ t=dedupeLinks(t);
  return t.replace(/\n{3,}/g,'\n\n').trim();
 }
 function openOutputPreview(name,url){
@@ -1497,13 +1508,9 @@ function drawMsgs(d,first){if(!open)return;const now=Date.now();const waiting=pe
   rawTxt=rawTxt.replace(/```(?:svg|xml|html)?\s*(<svg[\s\S]*?<\/svg>)\s*```/gi,(_,svg)=>{svgBlocks.push(svg);return'';});
   rawTxt=rawTxt.replace(/<svg[\s\S]*?<\/svg>/gi,svg=>{svgBlocks.push(svg);return'';});
   let cleanText=cleanBotText(rawTxt);
-  // Deduplicate identical URLs across messages in the same chat and render first occurrence as a clean link card
-  const inlineUrls=[];
-  cleanText=cleanText.replace(/https?:\/\/[^\s)\]>]+/g,u=>{
-   const norm=u.replace(/[.,;!?]+$/,'');
-   if(!chatSeenUrls.has(norm)){chatSeenUrls.add(norm);inlineUrls.push(norm);}
-   return '';
-  }).replace(/\s*\(same link\)\s*:?\s*$/gim,'').replace(/:\s*$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
+  // Bare links become cards under the message; named links stay where they are.
+  const lifted=liftLinks(cleanText);const inlineUrls=[...new Set(lifted[1])];
+  cleanText=lifted[0].replace(/\s*\(same link\)\s*:?\s*$/gim,'').replace(/:\s*$/gm,'').replace(/\n{3,}/g,'\n\n').trim();
   if(m.md)b.append(...mdNodes(cleanText));else b.append(document.createTextNode(cleanText));
   inlineUrls.forEach(uNorm=>{
    const a=document.createElement('a');a.className='lcard'+(m.from==='user'?' mine':'');a.href=uNorm;a.target='_blank';a.rel='noopener noreferrer';a.style.marginTop='6px';
@@ -1710,6 +1717,8 @@ function renderSettings(){const s=S||{};const b=$('sbody');const els=[];
   srow({cls:'sprofile',lead:av,title:s.name||'Bot Chat',sub:s.email||'Not signed in',onClick:onPC('Change your name in Bot Chat on your PC (Settings → General).')}),
   srow({title:'Claude',sub:'Text chat',value:s.claude?'Connected':'Not set',onClick:onPC('Keys can only be added in Bot Chat on your PC.')}),
   srow({title:'ChatGPT (OpenAI)',sub:'Voice calls and voice messages',value:s.openai?'Connected':'Not set',onClick:onPC('Keys can only be added in Bot Chat on your PC.')}),
+  srow({title:'ChatGPT plan',sub:s.chatgpt_plan?'Typed replies use your plan':'Typed replies can use your own plan',value:s.chatgpt_plan?'Connected':'Not set',onClick:onPC(s.chatgpt_plan?'Sign out in Bot Chat on your PC (Settings \u2192 General).':'On your PC: Settings \u2192 General \u2192 Continue with ChatGPT.')}),
+  s.balance?srow({title:'Money left on your API key',sub:s.balance}):null,
   srow({title:'Model',sub:'Used for chat and computer jobs.',value:label(TEXT_MODELS,chatModel||s.model||''),onClick:()=>picker('Text model',TEXT_MODELS,chatModel||s.model||'',v=>setChatModel(v))}),
   srow({title:'Phone messages',sub:'Your Bots message this phone, even when Bot Chat is closed',value:('Notification' in window&&Notification.permission==='granted')?'On':'Turn on',onClick:()=>pushOn(false).then(()=>renderSettings())}),
  ]));
@@ -1835,7 +1844,7 @@ function openCallTranscript(m){
  const pre=el('div','',fixBad(txt));pre.style.cssText='white-space:pre-wrap;line-height:1.45;background:var(--bubble);padding:12px;border-radius:12px;';
  body.append(pre);
  if('speechSynthesis' in window && txt){
-  const pb=el('button','handoffBtn press','▶ Play Transcript');pb.type='button';
+  const pb=el('button','handoffBtn press','▶ Play Transcript');pb.type='button';pb.style.cssText='align-self:flex-start;width:auto;padding:8px 16px;font-size:14px;';
   pb.onclick=()=>{try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(txt));}catch(_){}};
   body.append(pb);
  }
@@ -2012,7 +2021,7 @@ const SILENT_WAV=(()=>{const n=800,b=new Uint8Array(44+n*2),d=new DataView(b.buf
  w(0,'RIFF');d.setUint32(4,36+n*2,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,8000,true);d.setUint32(28,16000,true);d.setUint16(32,2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,n*2,true);
  let t='';for(const x of b)t+=String.fromCharCode(x);return 'data:audio/wav;base64,'+btoa(t);})();
 const SIRI_MSG='Your iPhone’s speech recognition is switched off, so Safari can’t listen. On the iPhone open Settings → General → Keyboard and turn on Enable Dictation. Also open Settings → Siri (or Apple Intelligence & Siri) and turn Siri on. Then come back and tap the call button again.';
-const micMsg=()=>standalone?'The Home Screen app isn’t allowed to use the microphone. 1) Open Safari and go to maxlaptop.tail78e130.ts.net. 2) Open Dottie, tap the call button and tap Allow for the microphone. 3) Delete the Bot Chat icon from your Home Screen and add it again from Safari (Share → Add to Home Screen). Also check Settings → General → Keyboard → Enable Dictation is on, and Siri is on.':'Safari isn’t allowed to use the microphone for Bot Chat. Tap aA in the address bar → Website Settings → Microphone → Allow. Then tap the call button again.';
+const micMsg=()=>standalone?'The Home Screen app isn’t allowed to use the microphone. 1) Open Safari and go to your PC’s Bot Chat link. 2) Open Dottie, tap the call button and tap Allow for the microphone. 3) Delete the Bot Chat icon from your Home Screen and add it again from Safari (Share → Add to Home Screen). Also check Settings → General → Keyboard → Enable Dictation is on, and Siri is on.':'Safari isn’t allowed to use the microphone for Bot Chat. Tap aA in the address bar → Website Settings → Microphone → Allow. Then tap the call button again.';
 const KBD_NOTE='Meanwhile you can tap ⌄, dictate with the mic on your keyboard and send. Replies are still read aloud.';
 // A call that can't listen: say why in plain words, on screen, and keep the call going with the keyboard.
 function callFail(msg,code){clog('fail '+code);if(!call)return;const c=call;try{c.rec&&c.rec.abort();}catch(_){}c.rec=null;c.mode='keyboard';c.mini=false;
@@ -2631,7 +2640,7 @@ function routinePage(){if(!botChat(biBot))return;rtBox=el('div','');drawRoutines
 function drawRoutines(){const c=botChat(biBot);if(!c||!rtBox)return;const list=c.routine_list||[];const out=[];
  const add=el('button','birow rtadd');add.type='button';add.append(el('span','bico','+'),el('span','bilabel','New routine'));add.onclick=()=>newRoutine(c);const top=el('div','bicard');top.append(add);out.push(top);
  if(!list.length)out.push(el('div','biempty',c.name+' has no routines yet. A routine is a job '+c.name+' does by itself on a schedule, like a news briefing every weekday at 09:00.'));
- else{const card=el('div','bicard');for(const r of list){const row=el('div','birow rtrow'+(r.on?'':' off'));const t=el('div','rttext');t.append(el('div','rtwhat',r.what),el('div','rtwhen',(r.when||r.time||'')+(r.on?'':' · Off')));
+ else{const card=el('div','bicard');for(const r of list){const row=el('div','birow rtrow'+(r.on?'':' off'));const t=el('div','rttext');t.append(el('div','rtwhat',r.what),el('div','rtwhen',(r.when||r.time||'')+(r.on?'':' · Off')+(r.status?' · '+r.status:'')));
    const g=el('button','tog'+(r.on?' on':''));g.type='button';g.setAttribute('role','switch');g.setAttribute('aria-checked',String(!!r.on));g.setAttribute('aria-label',r.on?'Switch off':'Switch on');g.onclick=e=>{e.stopPropagation();setRoutine(r,{on:!r.on});};
    row.append(t,g);row.onclick=()=>picker(r.what,[['off',r.on?'Switch off':'Switch on'],['del','Delete routine']],null,v=>v==='del'?setRoutine(r,{delete:true}):setRoutine(r,{on:!r.on}));card.append(row);}
   out.push(card,el('div','bicap2',list.filter(r=>r.on).length+' of '+list.length+' on. Routines run while Bot Chat is open on your PC; the answers appear in '+c.name+'’s chat.'));}

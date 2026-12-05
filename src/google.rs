@@ -81,7 +81,29 @@ pub fn load() -> Saved {
     s
 }
 
+/// Google said the saved sign-in is finished: nothing works until it's connected again.
+static OVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn sign_in_is_over(status: u16, body: &str) -> bool {
+    matches!(status, 400 | 401) && body.contains("invalid_grant")
+}
+
+/// A sign-in is saved, but Google no longer accepts it.
+pub fn run_out() -> bool {
+    OVER.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Tries the saved sign-in once, quietly, so "Connected" is true from the start.
+pub fn check_in_background() {
+    if !load().refresh_token.is_empty() {
+        std::thread::spawn(|| {
+            let _ = access_token();
+        });
+    }
+}
+
 pub fn save(s: &Saved) -> Result<(), String> {
+    OVER.store(false, std::sync::atomic::Ordering::SeqCst);
     let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
     entry()?.set_password(&text).map_err(|_| "Couldn't save the Google sign-in in Windows Credential Manager.".to_string())?;
     if let Ok(mut c) = CACHE.lock() {
@@ -90,9 +112,9 @@ pub fn save(s: &Saved) -> Result<(), String> {
     Ok(())
 }
 
-/// Is Gmail connected (a sign-in is saved)?
+/// Is Google connected (a sign-in is saved, and Google hasn't said it's finished)?
 pub fn connected() -> bool {
-    !load().refresh_token.is_empty()
+    !load().refresh_token.is_empty() && !run_out()
 }
 
 /// Forgets the sign-in on this PC and tells Google to cancel it. The Client ID
@@ -518,8 +540,12 @@ fn access_token() -> Result<String, String> {
     }
     let (status, body) = post_form(TOKEN, &fields)?;
     let v: Value = serde_json::from_str(&body).unwrap_or_default();
+    if sign_in_is_over(status, &body) {
+        OVER.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     match (status, v["access_token"].as_str()) {
         (200, Some(t)) => {
+            OVER.store(false, std::sync::atomic::Ordering::SeqCst);
             if let Ok(mut a) = ACCESS.lock() {
                 *a = Some((t.to_string(), Instant::now()));
             }
@@ -1365,6 +1391,14 @@ mod tests {
 
     fn hex(b: &[u8]) -> String {
         b.iter().map(|x| format!("{x:02x}")).collect()
+    }
+
+    #[test]
+    fn a_finished_google_sign_in_is_not_called_connected() {
+        assert!(sign_in_is_over(400, r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#));
+        assert!(!sign_in_is_over(0, ""), "no internet is not signed out");
+        assert!(!sign_in_is_over(500, "oops"));
+        assert!(!sign_in_is_over(200, r#"{"access_token":"x"}"#));
     }
 
     #[test]

@@ -26,6 +26,8 @@ p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.10"
 hkdf = "0.12"
 sha2 = "0.10"
+# Checking the signature on a "Sign in with ChatGPT" answer (public-key checks only).
+rsa = { version = "0.9", features = ["sha2"] }
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.27"
 # Secure connections to a Bot computer people set up themselves (uses Windows' own security, so it adds little).

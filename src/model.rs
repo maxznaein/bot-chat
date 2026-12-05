@@ -203,6 +203,9 @@ pub struct Routine {
     /// When it last ran, "YYYY-MM-DD HH" (the hour matters for hourly ones).
     #[serde(default)]
     pub last_run: String,
+    /// How the last run went, in words ("" = hasn't run since this was added).
+    #[serde(default)]
+    pub status: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -519,6 +522,53 @@ pub fn drop_steps(chats: &mut [Chat]) -> usize {
 pub fn msg(from: Sender, text: &str) -> Message {
     let at = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
     Message { from, text: text.to_string(), choices: Vec::new(), question: String::new(), multi: false, attachments: Vec::new(), kind: MsgKind::Text, at, reactions: Vec::new(), looked_up: String::new() }
+}
+
+/// Google Docs, Sheets and Slides named in a Bot's message, as (name, link), so Files can list them.
+pub fn doc_links(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices("https://docs.google.com/") {
+        let url: String = text[at..].chars().take_while(|c| !c.is_whitespace() && !")]>\"'".contains(*c)).collect();
+        let url = url.trim_end_matches(['.', ',', ';', ':', '!', '?']).to_string();
+        let kind = match url.split('/').nth(3) {
+            Some("document") => "Google Doc",
+            Some("spreadsheets") => "Google Sheet",
+            Some("presentation") => "Google Slides",
+            _ => continue,
+        };
+        // Its title, when the words just before the link give it in bold.
+        let before = &text[..at];
+        let title = before.rfind("**").and_then(|end| before[..end].rfind("**").map(|start| (start, end))).filter(|(_, end)| before.len() - end < 40).map(|(start, end)| before[start + 2..end].trim());
+        let name = match title {
+            Some(t) if !t.is_empty() && !found.iter().any(|(n, _): &(String, String)| n.starts_with(t)) => format!("{t} ({kind})"),
+            _ => kind.to_string(),
+        };
+        found.push((name, url));
+    }
+    found
+}
+
+/// What a Bot did (computer steps, approvals, failed routines) from its messages, newest first, as (when, what).
+pub fn activity(messages: &[Message]) -> Vec<(String, String)> {
+    let mut log: Vec<(String, String)> = Vec::new();
+    for m in messages.iter().filter(|m| m.from == Sender::Bot) {
+        if let Some(why) = m.text.strip_prefix("Sorry, my scheduled routine didn't run") {
+            log.push((m.at.clone(), format!("Routine failed: {}", why.rsplit_once(": ").map_or(why, |(_, e)| e).trim())));
+        } else if m.text.starts_with("Approved: ") || m.text.starts_with("Denied: ") {
+            log.push((m.at.clone(), m.text.chars().take(200).collect()));
+        } else {
+            log.extend(m.text.lines().filter_map(|l| l.strip_prefix(STEP_MARK)).map(|l| (m.at.clone(), l.chars().take(200).collect())));
+        }
+    }
+    log.reverse();
+    log.sort_by(|a, b| b.0.cmp(&a.0));
+    log
+}
+
+/// A voice call's words as (who, what they said), for reading back.
+pub fn call_turns(m: &Message, bot: &str) -> Vec<(String, String)> {
+    let MsgKind::Call { turns, .. } = &m.kind else { return Vec::new() };
+    turns.iter().filter(|t| !t.text.trim().is_empty()).map(|t| (if t.who == Sender::User { "You".to_string() } else { bot.to_string() }, t.text.trim().to_string())).collect()
 }
 
 pub fn new_bot_value(id: u64, name: &str, tint: usize, about: &str) -> Bot {
@@ -1059,6 +1109,38 @@ mod tests {
 #[cfg(test)]
 mod voice_account_tests {
     use super::*;
+
+    #[test]
+    fn the_activity_log_lists_what_a_bot_did_newest_first() {
+        let at = |t: &str, text: &str| Message { at: t.into(), ..msg(Sender::Bot, text) };
+        let messages = vec![
+            at("2026-12-01 08:00", &format!("{STEP_MARK}Opened the Firefly page\n{STEP_MARK}Read the homework list")),
+            at("2026-12-01 08:01", "Here's your homework."),
+            at("2026-12-02 09:00", "Approved: Press return in Google Chrome."),
+            at("2026-12-03 16:30", "Sorry, my scheduled routine didn't run: no internet"),
+        ];
+        let log = activity(&messages);
+        assert_eq!(log[0], ("2026-12-03 16:30".to_string(), "Routine failed: no internet".to_string()));
+        assert_eq!(log[1].1, "Approved: Press return in Google Chrome.");
+        assert_eq!(log[2].1, "Read the homework list");
+        assert_eq!(log[3], ("2026-12-01 08:00".to_string(), "Opened the Firefly page".to_string()));
+        assert_eq!(log.len(), 4, "ordinary replies aren't activity");
+    }
+
+    #[test]
+    fn google_documents_a_bot_made_are_listed_as_files() {
+        let said = "I've updated your document **Homework To Do** (same link): https://docs.google.com/document/d/abc123/edit and the sheet https://docs.google.com/spreadsheets/d/xyz9/edit. Not this: https://docs.google.com.evil.test/document/d/q";
+        assert_eq!(doc_links(said), vec![("Homework To Do (Google Doc)".to_string(), "https://docs.google.com/document/d/abc123/edit".to_string()), ("Google Sheet".to_string(), "https://docs.google.com/spreadsheets/d/xyz9/edit".to_string())]);
+        assert!(doc_links("no links here").is_empty());
+    }
+
+    #[test]
+    fn a_calls_transcript_has_both_sides() {
+        let turns = vec![Turn { who: Sender::User, text: "Hey Dottie.".into(), at: "19:09:00".into() }, Turn { who: Sender::Bot, text: "Hey, how's it going?".into(), at: "19:09:02".into() }, Turn { who: Sender::Bot, text: "  ".into(), at: "19:09:03".into() }];
+        let m = Message { kind: MsgKind::Call { secs: 11, turns, title: String::new(), rating: None }, ..msg(Sender::User, "Hey Dottie. 00:11") };
+        assert_eq!(call_turns(&m, "Dottie"), vec![("You".to_string(), "Hey Dottie.".to_string()), ("Dottie".to_string(), "Hey, how's it going?".to_string())]);
+        assert!(call_turns(&msg(Sender::User, "hi"), "Dottie").is_empty());
+    }
 
     #[test]
     fn older_account_files_load_with_voice_defaults_and_keys_stay_out() {

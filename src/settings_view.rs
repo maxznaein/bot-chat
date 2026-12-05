@@ -455,6 +455,60 @@ fn skills_card(app: &mut BotApp, ui: &mut Ui) {
     }
 }
 
+/// "Sign in with ChatGPT": typed replies paid for by the person's own ChatGPT plan.
+/// The wording follows what OpenAI asks apps to use.
+fn plan_card(ui: &mut Ui) {
+    use crate::chatgpt_plan as plan;
+    use crate::mcp_auth::Status;
+    let pal = p();
+    group_label(ui, "ChatGPT plan");
+    let on = plan::in_use();
+    let status = plan::status();
+    let working = status == Some(Status::Working);
+    card(ui, |ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
+        let mut labels = Labels::new();
+        labels.add(ui, pos2(r.left(), r.center().y - 9.0), if on { "Using ChatGPT plan" } else { "Use your ChatGPT plan" }, ui_font(), pal.text);
+        labels.add(ui, pos2(r.left(), r.center().y + 10.0), if on { "Typed replies use it" } else { "Use usage included in your plan" }, small_font(), pal.text3);
+        let mut child = ui.new_child(UiBuilder::new().max_rect(r).layout(egui::Layout::right_to_left(egui::Align::Center)));
+        if working {
+            child.label(egui::RichText::new("Waiting for your browser\u{2026}").font(small_font()).color(pal.text3));
+        } else if on {
+            if pill_button(&mut child, "Sign out") {
+                plan::sign_out(child.ctx().clone());
+            }
+            child.add_space(8.0);
+            if pill_button(&mut child, "Manage usage") {
+                let _ = crate::outlook::open_browser(plan::USAGE_PAGE);
+            }
+            let offered = plan::models();
+            if !offered.is_empty() {
+                child.add_space(8.0);
+                let mut picked = plan::chosen_model();
+                if !offered.contains(&picked) {
+                    picked = offered[0].clone();
+                }
+                let mut changed = false;
+                widgets::boxed_dropdown(&mut child, "plan-model", picked.clone(), |ui| {
+                    for m in &offered {
+                        changed |= ui.selectable_value(&mut picked, m.clone(), m).changed();
+                    }
+                });
+                if changed {
+                    plan::choose_model(&picked);
+                }
+            }
+        } else if pill_button(&mut child, "Continue with ChatGPT") {
+            plan::sign_in(child.ctx().clone());
+        }
+        labels.finish(ui, child.min_rect().left() - 12.0);
+    });
+    if let Some(Status::Done(result)) = status {
+        let text = result.unwrap_or_else(|e| e);
+        ui.label(egui::RichText::new(text).font(small_font()).color(pal.text3));
+    }
+}
+
 /// ChatGPT (OpenAI) for voice: the API key (pasted, masked, kept in Windows
 /// Credential Manager as BotChat/openai-key; the card only ever says "Saved"),
 /// who answers on voice calls, and the ChatGPT model.
@@ -741,7 +795,7 @@ fn tools_card(ui: &mut Ui) {
     let pal = p();
     let id = egui::Id::new("tools-draft");
     let (mut name, mut command, mut pasted, mut note): (String, String, String, String) = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    group_label(ui, "Plug-in tools");
+    group_label(ui, "Tool servers");
     card(ui, |ui| {
         ui.label(egui::RichText::new("Tools a Bot can use, from tool servers (MCP) on this computer or online. Each is off until you switch it on. Anything that changes something asks you first with Run it / Not now.").font(small_font()).color(pal.text2));
         let mut servers = crate::mcp::load();
@@ -1147,6 +1201,7 @@ fn general(app: &mut BotApp, ui: &mut Ui) {
     if remove_key {
         app.remove_key(ui);
     }
+    plan_card(ui);
     chatgpt_card(app, ui);
     gemini_card(app, ui);
     gmail_card(app, ui);
@@ -1711,6 +1766,32 @@ pub fn weekly_percent(app: &BotApp) -> u32 {
     ((n / WEEKLY_ALLOWANCE) * 100.0).round().min(100.0) as u32
 }
 
+/// Money left on the AI key, where the company lets an app ask (OneProvider, OpenRouter, DeepSeek).
+fn balance_card(app: &BotApp, ui: &mut Ui) {
+    use crate::balance;
+    group_label(ui, "API key balance");
+    let source = balance::source(&app.account.endpoint);
+    if let Some(s) = source {
+        if balance::latest().is_none() {
+            balance::check(s, app.account.api_key.clone(), ui.ctx().clone());
+        }
+    }
+    card(ui, |ui| {
+        let note = match (source, balance::latest()) {
+            (None, _) => "Your AI company doesn't let apps read this. Check its billing page.".to_string(),
+            (_, Some(Some(said))) => said,
+            _ => "Checking\u{2026}".to_string(),
+        };
+        row(app, ui, "Money left", &note, |ui| {
+            if let Some(s) = source {
+                if pill_button(ui, "Refresh") {
+                    balance::check(s, app.account.api_key.clone(), ui.ctx().clone());
+                }
+            }
+        });
+    });
+}
+
 fn usage(app: &mut BotApp, ui: &mut Ui) {
     let pal = p();
     let snapshot: &BotApp = app;
@@ -1734,6 +1815,7 @@ fn usage(app: &mut BotApp, ui: &mut Ui) {
         ui.painter().rect_filled(r, CornerRadius::same(3), pal.hover);
         ui.painter().rect_filled(Rect::from_min_size(r.min, vec2(r.width() * f.clamp(0.0, 1.0), r.height())), CornerRadius::same(3), pal.accent);
     };
+    balance_card(snapshot, ui);
     group_label(ui, "Usage limits");
     card(ui, |ui| {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 110.0), Sense::hover());

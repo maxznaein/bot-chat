@@ -246,6 +246,18 @@ pub fn split_ask(text: &str) -> (String, Option<Ask>) {
     (said, Some(Ask { question, choices, multi }))
 }
 
+/// A Bot's finished words as a chat message: a question it ended with becomes buttons.
+pub fn bot_message(full: &str) -> Message {
+    let (shown, ask) = split_ask(full);
+    let mut m = crate::model::msg(Sender::Bot, &shown);
+    if let Some(a) = ask {
+        m.question = a.question;
+        m.choices = a.choices;
+        m.multi = a.multi;
+    }
+    m
+}
+
 /// What to show while a reply is still streaming in: the words so far,
 /// without a question card that has only begun ("[[as").
 pub fn visible(text: &str) -> String {
@@ -1091,6 +1103,38 @@ fn chatgpt_chat(persona: &Persona, history: &[Message], account: &Account, tx: &
     with_lookups(account, tx, run)
 }
 
+/// A typed answer paid for by the person's ChatGPT plan (signed in with ChatGPT).
+fn plan_chat(persona: &Persona, history: &[Message], account: &Account, tx: &Tx<Event>, ctx: &egui::Context) -> Result<String, String> {
+    use crate::chatgpt_plan as plan;
+    let model = plan::model()?;
+    let run = |extra: &str| -> Result<String, String> {
+        let (mut finished, mut failed) = (false, None);
+        let body = plan::responses_body(&openai_chat_body(persona, history, &model, extra));
+        let (status, full, other) = event_stream(plan::RESOURCE, &plan::bearer()?, "responses", &body, tx, ctx, |v| match plan::read_event(v) {
+            plan::Piece::Text(t) => Some(t),
+            plan::Piece::Done => {
+                finished = true;
+                None
+            }
+            plan::Piece::Failed(code) => {
+                failed = Some(code);
+                None
+            }
+            plan::Piece::Other => None,
+        })?;
+        if !(200..300).contains(&status) {
+            let code = serde_json::from_str::<Value>(other.trim()).ok().and_then(|v| v["error"]["code"].as_str().map(str::to_string)).unwrap_or_default();
+            return Err(plan::error_message(status, &code));
+        }
+        if let Some(code) = failed {
+            return Err(plan::error_message(status, &code));
+        }
+        // Half an answer isn't an answer: OpenAI has to say it finished.
+        Some(full.trim().to_string()).filter(|s| finished && !s.is_empty()).ok_or_else(|| "ChatGPT's answer was cut off. Try again.".to_string())
+    };
+    with_lookups(account, tx, run)
+}
+
 /// A typed answer from Gemini, streamed to `tx` (Google's address for
 /// requests written the Chat Completions way); skills work as with the others.
 fn gemini_chat(persona: &Persona, history: &[Message], account: &Account, tx: &Tx<Event>, ctx: &egui::Context) -> Result<String, String> {
@@ -1406,7 +1450,7 @@ fn web_lookup(reply: &str, account: &Account, tx: &Tx<Event>) -> Option<String> 
                 let saved = card.and_then(|png| {
                     let dir = crate::model::app_dir()?.join("cards");
                     std::fs::create_dir_all(&dir).ok()?;
-                    let path = dir.join(format!("Weather {}.png", stamp()));
+                    let path = dir.join(format!("Weather {}.png", chrono::Local::now().format("%-d %b %H.%M.%S")));
                     std::fs::write(&path, png).ok()?;
                     Some(path)
                 });
@@ -1593,7 +1637,7 @@ fn reminder(reply: &str, tx: &Tx<Event>) -> Option<String> {
     let (when, what) = crate::routines::wanted(reply)?;
     Some(match crate::routines::parse_when(&when, crate::routines::now_local()) {
         Some((time, repeat)) => {
-            let set = crate::model::Routine { id: 0, bot_id: 0, what, time, enabled: true, repeat, last_run: String::new() };
+            let set = crate::model::Routine { id: 0, bot_id: 0, what, time, enabled: true, repeat, last_run: String::new(), status: String::new() };
             let words = crate::routines::schedule_text(&set);
             let _ = tx.send(Event::Routine(set));
             format!("It's set (real, saved in the app): {words}. Don't set it again. If the person asked for other things in the same message (something to check, plan or make), do those now: look up what you still need, then give one answer covering every part, with a line saying the reminder is set and for when. If the reminder was all they asked for, just tell them it's set, in one short line with the time. If they were asking whether a reminder existed rather than asking for one, be honest: say it wasn't set and that you've set it just now.")
@@ -1777,6 +1821,10 @@ pub fn work(persona: &Persona, account: &Account, message: &str) -> Result<Strin
 /// in Google (if connected) or, as manager, hand jobs to its team: it is given
 /// what it asked for and answers again, a few times at most.
 fn answer(persona: &Persona, history: &[Message], account: &Account, tx: &Tx<Event>, ctx: &egui::Context) -> Result<String, String> {
+    // Signed in with ChatGPT: every typed reply uses the plan.
+    if crate::chatgpt_plan::in_use() {
+        return plan_chat(persona, history, account, tx, ctx);
+    }
     if account.chat_provider == COMPAT {
         return compat_chat(persona, history, account, tx, ctx);
     }
@@ -2557,6 +2605,11 @@ fn openai_stream(key: &str, path: &str, body: &str, tx: &Tx<Event>, ctx: &egui::
 /// The same, at any service that speaks Chat Completions (`base` is ours,
 /// never typed by anyone: OpenAI's address or Google's).
 fn compat_stream(base: &str, key: &str, path: &str, body: &str, tx: &Tx<Event>, ctx: &egui::Context) -> Result<(u16, String, String), String> {
+    event_stream(base, key, path, body, tx, ctx, |v| v["choices"][0]["delta"]["content"].as_str().map(str::to_string))
+}
+
+/// A streamed request: `piece` picks the new words out of each event.
+fn event_stream(base: &str, key: &str, path: &str, body: &str, tx: &Tx<Event>, ctx: &egui::Context, mut piece: impl FnMut(&Value) -> Option<String>) -> Result<(u16, String, String), String> {
     if !plain_safe(key.trim()) {
         return Err("The saved key has characters that don't belong in an API key.".into());
     }
@@ -2585,13 +2638,11 @@ fn compat_stream(base: &str, key: &str, path: &str, body: &str, tx: &Tx<Event>, 
                 status = code.trim().parse().unwrap_or(0);
             } else if let Some(data) = line.strip_prefix("data:") {
                 if let Ok(v) = serde_json::from_str::<Value>(data.trim()) {
-                    if let Some(piece) = v["choices"][0]["delta"]["content"].as_str() {
-                        if !piece.is_empty() {
-                            full.push_str(piece);
-                            let _ = tx.send(Event::Delta(piece.to_string()));
-                            ctx.request_repaint();
-                        }
-                    }
+                    if let Some(piece) = piece(&v).filter(|p| !p.is_empty()) {
+                    full.push_str(&piece);
+                    let _ = tx.send(Event::Delta(piece));
+                    ctx.request_repaint();
+                }
                 }
             } else {
                 other.push_str(&line);
@@ -3508,6 +3559,15 @@ mod tests {
         let roles: Vec<&str> = o["messages"].as_array().unwrap().iter().map(|x| x["role"].as_str().unwrap()).collect();
         assert_eq!(roles, ["developer", "user", "assistant", "user", "assistant", "user"]);
         assert!(!o.to_string().contains("[Voice call]"));
+    }
+
+    #[test]
+    fn a_routines_question_becomes_buttons_too() {
+        let m = bot_message("Last day of the plan.\n\n[[ask: Has the exam happened? | Yes, it's done | No, still to come]]");
+        assert_eq!(m.text, "Last day of the plan.");
+        assert_eq!(m.question, "Has the exam happened?");
+        assert_eq!(m.choices, vec!["Yes, it's done".to_string(), "No, still to come".to_string()]);
+        assert!(bot_message("Just words.").choices.is_empty());
     }
 
     #[test]

@@ -268,17 +268,76 @@ pub fn due(routines: &mut [Routine], now: NaiveDateTime) -> Vec<Routine> {
     fired
 }
 
+/// What a Bot is told when a routine comes due. The day is named, because Bots otherwise
+/// copy their last run ("legs were worked hard on Monday", sent on a Wednesday).
+pub fn routine_said(schedule: &str, what: &str, weekday: &str) -> String {
+    format!("(Scheduled routine: {schedule}) {what}
+(Today is {weekday}. Write a fresh one for today. Don't copy your earlier messages, and only mention a day or an event if it's right for today. If you asked something earlier and got no answer, don't also assume the answer: ask it once, or leave it.)")
+}
+
+/// The same job asked again in other words (a call's voice can repeat itself).
+/// shortcut: goes by shared words; short jobs must match exactly.
+pub fn same_job(a: &str, b: &str) -> bool {
+    let words = |t: &str| t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect::<std::collections::BTreeSet<String>>();
+    let (a, b) = (words(a), words(b));
+    let (small, big) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    small == big || (small.len() >= 12 && small.intersection(&big).count() * 5 >= small.len() * 4)
+}
+
+/// How long to wait before another go after the `tries`th one failed. None: give up and say so.
+pub fn retry_in(tries: u32) -> Option<f64> {
+    match tries {
+        1 => Some(120.0),
+        2 => Some(600.0),
+        _ => None,
+    }
+}
+
+/// What the routines list says about the last run.
+pub fn outcome(at: &str, error: Option<&str>) -> String {
+    match error {
+        None => format!("Last ran {at}"),
+        Some(e) => format!("Failed {at}: {}", e.chars().take(120).collect::<String>()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn routine(time: &str, repeat: Repeat) -> Routine {
-        Routine { id: 1, bot_id: 1, what: "x".into(), time: time.into(), enabled: true, repeat, last_run: String::new() }
+        Routine { id: 1, bot_id: 1, what: "x".into(), time: time.into(), enabled: true, repeat, last_run: String::new(), status: String::new() }
     }
 
     /// 2026-11-11 is a Wednesday.
     fn at(day: u32, h: u32, m: u32) -> NaiveDateTime {
         NaiveDate::from_ymd_opt(2026, 11, day).unwrap().and_hms_opt(h, m, 0).unwrap()
+    }
+
+    #[test]
+    fn the_same_computer_job_asked_again_in_other_words_is_seen_as_the_same() {
+        let a = "Look up Sam's homework on Firefly and report everything due tomorrow (Thursday 3 December 2026): subject, task name, and due date/time for each piece.";
+        let b = "Look up Sam's homework on Firefly and report everything due tomorrow (Thursday 3 December 2026): subject, task name, and due time if shown. Also say if anything is due later this week.";
+        assert!(same_job(a, b));
+        assert!(same_job("Open the sunset page", "open the sunset page."));
+        assert!(!same_job(a, "Make me a picture of a robot dog playing football."));
+        assert!(!same_job("Look up the sunset time in London today", "Look up the weather in London today"), "short jobs must match exactly");
+    }
+
+    #[test]
+    fn a_routine_is_told_the_day_and_not_to_copy_itself() {
+        let said = routine_said("Every day at 17:30", "Send today's quiz.", "Wednesday");
+        assert!(said.starts_with("(Scheduled routine: Every day at 17:30) Send today's quiz."));
+        assert!(said.contains("Wednesday") && said.contains("Don't copy") && said.contains("don't also"));
+    }
+
+    #[test]
+    fn a_routine_that_fails_is_tried_again_before_giving_up() {
+        assert_eq!(retry_in(1), Some(120.0));
+        assert_eq!(retry_in(2), Some(600.0));
+        assert_eq!(retry_in(3), None, "three goes, then say so");
+        assert_eq!(outcome("2026-12-05 08:00", None), "Last ran 2026-12-05 08:00");
+        assert_eq!(outcome("2026-12-05 08:00", Some("Can't reach Claude right now")), "Failed 2026-12-05 08:00: Can't reach Claude right now");
     }
 
     #[test]

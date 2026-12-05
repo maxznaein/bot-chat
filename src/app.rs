@@ -16,6 +16,44 @@ const SCREENSHOT_AFTER_FRAMES: u32 = 120;
 const NOTICE_SECONDS: f64 = 5.0;
 const ROUTINE_CHECK_SECONDS: f64 = 20.0;
 /// How often a routine's watch looks at what it watches.
+/// A routine being done: waiting for the Bot's answer, or (no `rx`) for its next try.
+struct RoutineJob {
+    chat_id: u64,
+    routine_id: u64,
+    bot_id: u64,
+    said: String,
+    tries: u32,
+    retry_at: f64,
+    rx: Option<Receiver<Result<String, String>>>,
+}
+
+/// A Bot's files for the phone, newest first: what was attached (pictures and videos with
+/// an address to show them from) and the Google documents it linked to.
+fn files_of(data: &model::Data, bot_id: u64) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for chat in data.chats.iter().filter(|x| x.bot_id == bot_id) {
+        for (mi, m) in chat.messages.iter().enumerate() {
+            for (ai, a) in m.attachments.iter().enumerate() {
+                if reply::is_video_frame(&a.name) {
+                    continue;
+                }
+                let url = (crate::phone::media_kind(&a.name) != "file").then(|| format!("/api/att/{}/{mi}/{ai}", chat.id));
+                out.push(serde_json::json!({ "name": a.name, "image": a.image, "bytes": a.bytes, "at": m.at, "url": url }));
+            }
+            if m.from == Sender::Bot {
+                for (name, link) in model::doc_links(&m.text) {
+                    out.push(serde_json::json!({ "name": name, "bytes": 0, "at": m.at, "link": link }));
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+    out.retain(|f| f["link"].as_str().is_none_or(|l| seen.insert(l.to_string())));
+    out.truncate(60);
+    out
+}
+
 const WATCH_SECONDS: f64 = 600.0;
 static PROF_CHAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static PROF_SIDE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -88,7 +126,7 @@ const SUGGEST_MARK: &str = "\u{2}suggest\u{2}";
 const SUGGEST_YES: &str = "Update";
 /// How a card for a drafted Slack or Teams message starts.
 const DRAFT_FOR: &str = "Draft for ";
-const TOOL_CARD: &str = "Plug-in tool: ";
+const TOOL_CARD: &str = "Tool: ";
 const TOOL_RUNNING: &str = "Running it\u{2026}";
 const SUGGEST_NO: &str = "Not now";
 
@@ -393,7 +431,9 @@ pub struct BotApp {
     memo_maker: Option<Helper>,
     memo_jobs: HashMap<String, (u64, String)>,
     notifier: Option<Helper>,
-    routine_jobs: Vec<(u64, Receiver<Result<String, String>>)>,
+    routine_jobs: Vec<RoutineJob>,
+    /// The last computer job a call asked for: (chat, job, when).
+    recent_computer: Option<(u64, String, std::time::Instant)>,
     /// Watches looking right now (routine id), and when each last looked.
     watch_jobs: Vec<(u64, Receiver<Result<String, String>>)>,
     watch_checked: std::collections::HashMap<u64, f64>,
@@ -577,6 +617,7 @@ impl BotApp {
             memo_jobs: HashMap::new(),
             notifier: None,
             routine_jobs: Vec::new(),
+            recent_computer: None,
             watch_jobs: Vec::new(),
             watch_checked: Default::default(),
             groups: std::collections::HashMap::new(),
@@ -711,7 +752,7 @@ impl BotApp {
         if self.plan_jobs.iter().any(|j| j.bot == bot_id) {
             return Some("Working on the plan from your call");
         }
-        if self.routine_jobs.iter().any(|(c, _)| chat_of(*c) == Some(bot_id)) {
+        if self.routine_jobs.iter().any(|j| chat_of(j.chat_id) == Some(bot_id)) {
             return Some("Running a routine");
         }
         None
@@ -1190,8 +1231,9 @@ impl BotApp {
             return;
         }
         // Run it / Not now on a plug-in tool call: only now does it run.
-        let held = self.data.chat(chat_id).and_then(|c| c.messages.last()).filter(|m| m.text.starts_with(TOOL_CARD) && m.choices == [crate::mcp::RUN, crate::mcp::DONT]).map(|m| (m.text.clone(), m.question.clone()));
-        if let Some((head, args)) = held.filter(|_| choice == crate::mcp::RUN || choice == crate::mcp::DONT) {
+        let held = self.data.chat(chat_id).and_then(|c| c.messages.last()).filter(|m| m.text.starts_with(TOOL_CARD) && m.choices == [crate::mcp::RUN, crate::mcp::DONT])// The exact details are kept unseen in looked_up (older cards had them in question).
+            .map(|m| (m.text.clone(), m.question.clone(), if m.looked_up.is_empty() { m.question.clone() } else { m.looked_up.clone() }));
+        if let Some((head, plain, args)) = held.filter(|_| choice == crate::mcp::RUN || choice == crate::mcp::DONT) {
             let name = head.trim_start_matches(TOOL_CARD).to_string();
             let said = if choice == crate::mcp::RUN {
                 let (server, tool) = name.split_once('.').unwrap_or((&name, ""));
@@ -1217,7 +1259,8 @@ impl BotApp {
                 if let Some(m) = c.messages.last_mut() {
                     m.choices.clear();
                     m.question.clear();
-                    m.text = format!("{head} {args}");
+                    m.text = format!("{head}
+{plain}");
                 }
                 c.messages.push(model::msg(Sender::User, choice));
                 c.messages.push(model::msg(Sender::Bot, &said));
@@ -1868,7 +1911,8 @@ impl BotApp {
         if let Some(p) = to_run.take() {
             if let Some(chat) = self.data.chat_mut(chat_id) {
                 let mut card = model::msg(Sender::Bot, &format!("{TOOL_CARD}{}.{}", p.server, p.tool));
-                card.question = p.args.to_string();
+                card.question = crate::mcp::plain_args(&p.args);
+                card.looked_up = p.args.to_string();
                 card.choices = vec![crate::mcp::RUN.to_string(), crate::mcp::DONT.to_string()];
                 chat.messages.push(card);
             }
@@ -2891,24 +2935,42 @@ impl BotApp {
     // ---------- routines ----------
 
     fn run_routines(&mut self, ui: &Ui, now: f64) {
-        for (chat_id, rx) in std::mem::take(&mut self.routine_jobs) {
+        for mut job in std::mem::take(&mut self.routine_jobs) {
+            let Some(rx) = &job.rx else {
+                if now >= job.retry_at {
+                    job.rx = Some(self.ask_for_routine(ui, job.bot_id, job.chat_id, &job.said));
+                }
+                self.routine_jobs.push(job);
+                continue;
+            };
+            let at = routines::now_local().format("%Y-%m-%d %H:%M").to_string();
             match rx.try_recv() {
                 Ok(Ok(text)) => {
-                    if let Some(chat) = self.data.chat_mut(chat_id) {
-                        chat.messages.push(model::msg(Sender::Bot, &text));
+                    let message = reply::bot_message(&text);
+                    let shown = message.text.clone();
+                    if let Some(chat) = self.data.chat_mut(job.chat_id) {
+                        chat.messages.push(message);
                     }
-                    self.after_reply(ui, chat_id, &text);
+                    self.routine_ran(job.routine_id, routines::outcome(&at, None));
+                    self.after_reply(ui, job.chat_id, &shown);
                     self.save();
                 }
                 Ok(Err(e)) => {
-                    // Said in the chat (and logged), so a routine that fails is never silent.
-                    eprintln!("A routine couldn't run: {e}");
-                    if let Some(chat) = self.data.chat_mut(chat_id) {
-                        chat.messages.push(model::msg(Sender::Bot, &format!("Sorry, my scheduled routine didn't run: {e}")));
+                    eprintln!("A routine couldn't run (try {}): {e}", job.tries);
+                    self.routine_ran(job.routine_id, routines::outcome(&at, Some(&reply::scrub(&e))));
+                    if let Some(wait) = routines::retry_in(job.tries) {
+                        job.tries += 1;
+                        job.retry_at = now + wait;
+                        job.rx = None;
+                        ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wait));
+                        self.routine_jobs.push(job);
+                    } else if let Some(chat) = self.data.chat_mut(job.chat_id) {
+                        // Said in the chat (and logged), so a routine that fails is never silent.
+                        chat.messages.push(model::msg(Sender::Bot, &format!("Sorry, my scheduled routine didn't run, after {} tries: {}", job.tries, reply::scrub(&e))));
                     }
                     self.save();
                 }
-                Err(std::sync::mpsc::TryRecvError::Empty) => self.routine_jobs.push((chat_id, rx)),
+                Err(std::sync::mpsc::TryRecvError::Empty) => self.routine_jobs.push(job),
                 Err(_) => {}
             }
         }
@@ -2956,7 +3018,8 @@ impl BotApp {
             self.phone_published = f64::NEG_INFINITY;
         }
         for r in fired {
-            self.run_routine(ui, &r, format!("(Scheduled routine: {}) {}", routines::schedule_text(&r), r.what));
+            let day = routines::now_local().format("%A").to_string();
+            self.run_routine(ui, &r, routines::routine_said(&routines::schedule_text(&r), &r.what, &day));
         }
         self.save();
     }
@@ -2972,11 +3035,22 @@ impl BotApp {
                 id
             }
         };
+        let rx = self.ask_for_routine(ui, r.bot_id, chat_id, &said);
+        self.routine_jobs.push(RoutineJob { chat_id, routine_id: r.id, bot_id: r.bot_id, said, tries: 1, retry_at: 0.0, rx: Some(rx) });
+    }
+
+    fn ask_for_routine(&mut self, ui: &Ui, bot_id: u64, chat_id: u64, said: &str) -> Receiver<Result<String, String>> {
         let mut history = self.data.chat(chat_id).map(|c| c.messages.clone()).unwrap_or_default();
-        history.push(model::msg(Sender::User, &said));
+        history.push(model::msg(Sender::User, said));
         // On the AI that Bot runs on (Claude, ChatGPT or Gemini), as its chats are.
-        let rx = reply::ask(self.persona(r.bot_id), history, &self.account_for(r.bot_id), false, ui.ctx().clone());
-        self.routine_jobs.push((chat_id, rx));
+        reply::ask(self.persona(bot_id), history, &self.account_for(bot_id), false, ui.ctx().clone())
+    }
+
+    fn routine_ran(&mut self, id: u64, status: String) {
+        if let Some(r) = self.data.routines.iter_mut().find(|r| r.id == id) {
+            r.status = status;
+            self.phone_published = f64::NEG_INFINITY;
+        }
     }
 
     pub fn add_routine(&mut self) {
@@ -2998,7 +3072,7 @@ impl BotApp {
         let Some(d) = self.new_routine.take() else { return };
         let id = self.data.next_id();
         let bot_id = self.data.current_bot().id;
-        self.data.routines.push(Routine { id, bot_id, what: d.what.trim().into(), time: d.time.trim().into(), enabled: true, repeat: d.repeat, last_run: String::new() });
+        self.data.routines.push(Routine { id, bot_id, what: d.what.trim().into(), time: d.time.trim().into(), enabled: true, repeat: d.repeat, last_run: String::new(), status: String::new() });
         self.save();
     }
 
@@ -3429,7 +3503,7 @@ impl BotApp {
                 crate::phone::Inbound::NewRoutine { bot, what, time, repeat } => {
                     if self.data.bot(bot).is_some() {
                         let id = self.data.next_id();
-                        self.data.routines.push(Routine { id, bot_id: bot, what, time, enabled: true, repeat, last_run: String::new() });
+                        self.data.routines.push(Routine { id, bot_id: bot, what, time, enabled: true, repeat, last_run: String::new(), status: String::new() });
                         self.save();
                     }
                     self.phone_published = f64::NEG_INFINITY;
@@ -3483,6 +3557,12 @@ impl BotApp {
         // Create New Bot on the phone: the same path as the window's own sheet,
         // without moving the window away from the chat it's showing.
         for (chat, task) in computer_asks {
+            // A call's voice sometimes asks for the same job several times in a few minutes.
+            if self.recent_computer.as_ref().is_some_and(|(c, t, at)| *c == chat && at.elapsed().as_secs() < 300 && routines::same_job(t, &task)) {
+                reply_log(&format!("chat {chat}: the same computer job asked again, not repeated"));
+                continue;
+            }
+            self.recent_computer = Some((chat, task.clone(), std::time::Instant::now()));
             self.computer_task(ui, chat, task);
         }
         for (name, about, instructions, tint, shape) in new_bots {
@@ -3633,8 +3713,9 @@ impl BotApp {
                 "routines_on": self.data.routines.iter().filter(|r| r.bot_id == bot.id && r.enabled).count(),
                 "routines": self.data.routines.iter().filter(|r| r.bot_id == bot.id).count(),
                 "chats": self.data.chats.iter().filter(|x| x.bot_id == bot.id).count(),
-                "routine_list": self.data.routines.iter().filter(|r| r.bot_id == bot.id).map(|r| serde_json::json!({ "id": r.id, "what": r.what.chars().take(200).collect::<String>(), "time": r.time, "on": r.enabled, "when": routines::schedule_text(r) })).collect::<Vec<_>>(),
-                "files": self.data.chats.iter().filter(|x| x.bot_id == bot.id).flat_map(|x| x.messages.iter()).rev().flat_map(|m| m.attachments.iter().map(move |a| serde_json::json!({ "name": a.name, "image": a.image, "bytes": a.bytes, "at": m.at }))).take(60).collect::<Vec<_>>(),
+                "routine_list": self.data.routines.iter().filter(|r| r.bot_id == bot.id).map(|r| serde_json::json!({ "id": r.id, "what": r.what.chars().take(600).collect::<String>(), "status": r.status, "time": r.time, "on": r.enabled, "when": routines::schedule_text(r) })).collect::<Vec<_>>(),
+                "files": files_of(&self.data, bot.id),
+                "activity": self.data.chats.iter().filter(|x| x.bot_id == bot.id).flat_map(|x| model::activity(&x.messages)).take(60).map(|(at, what)| serde_json::json!({ "at": at, "what": what })).collect::<Vec<_>>(),
             }));
             let list: Vec<serde_json::Value> = c
                 .messages
@@ -3669,7 +3750,8 @@ impl BotApp {
                     }
                     serde_json::json!({ "from": if m.from == Sender::User { "user" } else { "bot" }, "text": crate::markdown::plain(&m.text), "at": m.at, "kind": kind, "question": m.question, "choices": m.choices, "multi": m.multi, "files": files, "i": mi, "reactions": m.reactions,
                         // A Bot's words as it wrote them (bold, lists, code, links), for the phone to lay out as the PC does.
-                        "md": if m.from == Sender::Bot && matches!(m.kind, MsgKind::Text) { m.text.as_str() } else { "" } })
+                        "md": if m.from == Sender::Bot && matches!(m.kind, MsgKind::Text) { m.text.as_str() } else { "" },
+                        "turns": model::call_turns(m, &bot.name).into_iter().map(|(who, text)| serde_json::json!({ "who": who, "text": text })).collect::<Vec<_>>() })
                 })
                 .collect();
             messages.insert(c.id, serde_json::json!({ "messages": list, "working": working, "error": error }).to_string());
@@ -3752,6 +3834,8 @@ impl BotApp {
             "email": self.account.email,
             "initial": me,
             "claude": !self.account.api_key.trim().is_empty(),
+            "chatgpt_plan": crate::chatgpt_plan::in_use(),
+            "balance": crate::balance::for_phone(&self.account.endpoint, &self.account.api_key),
             "openai": !self.account.openai_key.trim().is_empty(),
             "model": self.account.model,
             "voice_provider": if self.account.voice_uses_chatgpt() { crate::model::VOICE_CHATGPT } else { crate::model::VOICE_CLAUDE },
@@ -3911,8 +3995,11 @@ impl eframe::App for BotApp {
         } else if self.frames == 3 && std::env::var_os("BOTCHAT_PDF").is_some() {
             // For checking the PDF viewer by hand: BOTCHAT_PDF=C:\pathile.pdf
             let _ = crate::pdfview::open(&std::env::var("BOTCHAT_PDF").unwrap_or_default());
-        } else if self.frames == 2 && ((self.persist && self.account.api_key.trim().is_empty() && !self.account.is_local()) || std::env::var_os("BOTCHAT_KEY").is_some()) {
+        } else if self.frames == 2 && ((self.persist && self.account.api_key.trim().is_empty() && !self.account.is_local() && !crate::chatgpt_plan::in_use()) || std::env::var_os("BOTCHAT_KEY").is_some()) {
             self.key_prompt.get_or_insert_with(Default::default);
+        }
+        if self.frames == 2 && self.persist {
+            crate::google::check_in_background();
         }
         if self.frames == 2 && self.screenshot.is_some() {
             // BOTCHAT_MENU=plus|account opens that menu (for pictures).

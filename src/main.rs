@@ -17,6 +17,8 @@ mod botpc;
 mod update;
 mod install;
 mod chatapps;
+mod chatgpt_plan;
+mod balance;
 mod pages;
 mod botshare;
 mod localai;
